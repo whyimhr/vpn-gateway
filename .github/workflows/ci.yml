@@ -105,12 +105,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: images
+      # skopeo copies straight from the archive: docker load + push gave "unknown blob" from GHCR
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OWNER: ${{ github.repository_owner }}
         run: |
-          docker load -i images.tar
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           case "$GITHUB_REF" in
             refs/tags/v*) TAGS=("$GITHUB_REF_NAME") ;;
             *) TAGS=(latest "sha-${GITHUB_SHA::12}") ;;
@@ -118,8 +118,7 @@ jobs:
           for d in amnezia socket-proxy subscription-manager tor v2ray-sub vpn-manager vpn-router web-ui; do
             for t in "${TAGS[@]}"; do
               ref="ghcr.io/${OWNER,,}/vpn-gateway-$d:$t"
-              docker tag "vpn-gateway-$d:ci" "$ref"
-              docker push "$ref"
+              skopeo copy --retry-times 3 "docker-archive:images.tar:vpn-gateway-$d:ci" "docker://$ref"
             done
           done
 
