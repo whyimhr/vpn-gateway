@@ -1,0 +1,14 @@
+# vpn-gateway jobs — paste into scrape_configs:
+# of prometheus.yml (see monitoring/README.md).
+# Targets are container_name values on the vpn_metrics network.
+  - job_name: vpngw-manager
+    scrape_interval: 15s
+    metrics_path: /metrics/prom
+    static_configs:
+      - targets: ["vpn-manager:9091"]
+
+  - job_name: vpngw-subscription
+    scrape_interval: 15s
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["vpn-subscription-manager:9092"]

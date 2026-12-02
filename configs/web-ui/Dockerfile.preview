@@ -1,0 +1,11 @@
+# UI smoke image for CI: the real index.html plus a mock API with synthetic data, no VPN or Docker.
+FROM python:3.12-alpine
+
+COPY index.html /app/index.html
+COPY tests/mock_server.py /app/mock_server.py
+
+ENV MOCK_BIND=0.0.0.0
+USER 65534:65534
+WORKDIR /app
+EXPOSE 8080
+ENTRYPOINT ["python3", "/app/mock_server.py", "8080", "/app/index.html"]

@@ -1,0 +1,4 @@
+# DS-0002: no USER in configs/amnezia, configs/vpn-router (iptables and the tunnel need root)
+# and configs/web-ui (the entrypoint builds the nginx config as root; to be moved to non-root).
+# A new Dockerfile without USER still fails semgrep: its exception is set per file.
+DS-0002

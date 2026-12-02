@@ -1,0 +1,7 @@
+# B104: services listen on all interfaces of their container; only compose publishes ports.
+[tool.bandit]
+skips = ["B104"]
+
+# The code is dense (several statements per line), so style is not checked: only syntax and name errors.
+[tool.ruff.lint]
+select = ["E9", "F"]

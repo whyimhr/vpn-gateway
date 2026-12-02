@@ -1,0 +1,393 @@
+# ================================================================
+# VPN Gateway Stack
+# Run: cp env.template .env, fill it in, docker compose up -d (see README.md)
+# Images: docker compose pull takes the published ones, docker compose up -d --build builds locally
+# ================================================================
+
+networks:
+  vpn_external:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${VPN_SUBNET_PREFIX:-172.22}.30.0/24
+  vpn_internal:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${VPN_SUBNET_PREFIX:-172.22}.31.0/24
+  # Control plane: vpn-manager and subscription-manager APIs, Docker API. Only
+  # vpn-manager, subscription-manager, vpn-web-ui and vpn-socket-proxy: vpn_internal
+  # holds untrusted vpn-router-*, which with NET_ADMIN could take a neighbour's address.
+  vpn_control:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${VPN_SUBNET_PREFIX:-172.22}.33.0/24
+  # Metrics network for Prometheus: a fixed name, so a Prometheus stack joins it as an external
+  # network (see monitoring/README.md). Subnet = METRICS_NET in manager/sub-manager: only metrics are served there.
+  vpn_metrics:
+    name: vpn_metrics
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${VPN_SUBNET_PREFIX:-172.22}.32.0/24
+
+volumes:
+  vpn_state:
+  sub_state:
+  slots_state:   # public slots.json (id → name, port) for vpn-manager
+  xray_config:
+  tor_config:
+  amnezia_config:
+
+services:
+
+  # Docker API for vpn-manager: allow-list by method and path.
+  # Anything not allowed below is rejected (403 path/IP, 405 method).
+  # Only source is vpn-manager (.33.2) on vpn_control; the proxy is not on vpn_internal.
+  # Rules match the path without query; the proxy adds ^…$ itself.
+  # docker-py 7.1.0 sends GET /version (without /v1.NN) when creating a client.
+  socket-proxy:
+    image: wollomatic/socket-proxy:1.13.2@sha256:ff95d6ff6c27853005ef85eb8f4ab5923dc3d2f1e055f98fb6aeeaceec3fe848
+    container_name: vpn-socket-proxy
+    restart: unless-stopped
+    # the image runs as 65534 (scratch, no /etc/group), so it needs the numeric GID
+    # of the socket group: stat -c '%g' /var/run/docker.sock
+    user: "65534:${DOCKER_GID:?DOCKER_GID is required}"
+    read_only: true
+    cap_drop:
+      - ALL
+    mem_limit: 64m
+    pids_limit: 64
+    command:
+      - '-listenip=${VPN_SUBNET_PREFIX:-172.22}.33.6'
+      - '-proxyport=2375'
+      - '-allowfrom=${VPN_SUBNET_PREFIX:-172.22}.33.2/32'
+      # Allowed containers are listed in both lines below (keep them identical).
+      - '-allowGET=(/v1\.[0-9]+)?/(_ping|version|containers/(vpn-amnezia|vpn-xray|vpn-tor)/json)'
+      - '-allowPOST=(/v1\.[0-9]+)?/containers/(vpn-amnezia|vpn-xray|vpn-tor)/(start|stop|restart)'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      vpn_control:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.33.6
+    security_opt:
+      - no-new-privileges:true
+
+  vpn-amnezia:
+    image: ${VPNGW_REGISTRY:-ghcr.io/whyimhr}/vpn-gateway-amnezia:${VPNGW_IMAGE_TAG:-latest}
+    build:
+      context: ./configs/amnezia
+    container_name: vpn-amnezia
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    sysctls:
+      - net.ipv4.conf.all.rp_filter=2
+      - net.ipv4.conf.all.src_valid_mark=1
+      - net.ipv6.conf.all.disable_ipv6=1
+    environment:
+      # legacy fallback: used only if /amnezia_config/wg0.conf does not exist
+      - WG_CONFIG=${AMNEZIA_WG_CONFIG:-}
+      # finds its own vpn_external address for the UDP ASSOCIATE reply
+      - VPN_SUBNET_PREFIX=${VPN_SUBNET_PREFIX:-172.22}
+    volumes:
+      # config as a file: vpn-manager writes it via web-ui, entrypoint reads it
+      - amnezia_config:/amnezia_config:ro
+    security_opt:
+      - no-new-privileges:true
+      - apparmor:docker-default
+    networks:
+      vpn_external:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.30.10
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "1080"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    labels:
+      vpn.type: "wireguard"
+
+  # One Xray process for ALL subscription slots. One socks inbound per slot
+  # (ports 2001+); subscription-manager generates the config, reload = xray
+  # restart via a watch in the entrypoint.
+  # Healthcheck hits the permanent health inbound on 127.0.0.1:1080.
+  vpn-xray:
+    image: ${VPNGW_REGISTRY:-ghcr.io/whyimhr}/vpn-gateway-v2ray-sub:${VPNGW_IMAGE_TAG:-latest}
+    build:
+      context: ./configs/v2ray-sub
+    container_name: vpn-xray
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      - apparmor:docker-default
+    volumes:
+      - xray_config:/etc/v2ray:rw
+    networks:
+      vpn_external:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.30.11
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1080 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    labels:
+      vpn.type: "v2ray"
+
+  # Probe xray: the built-in observatory continuously checks ALL nodes of all
+  # slots; it carries no client traffic. sub-manager writes probe.json/probe.reload
+  # to the shared volume, the entrypoint writes probe.status (uid 1000 for both).
+  # Only vpn_external (egress to nodes): metrics :11111 (/debug/vars, pprof)
+  # are unreachable from vpn_internal, where untrusted vpn-router-* live. Ports
+  # are not published or proxied through nginx. Reload is file-based (socket-proxy
+  # is not involved; the probe is not in the manager's ALLOWED_CONTAINERS).
+  vpn-xray-probe:
+    image: ${VPNGW_REGISTRY:-ghcr.io/whyimhr}/vpn-gateway-v2ray-sub:${VPNGW_IMAGE_TAG:-latest}
+    build:
+      context: ./configs/v2ray-sub
+    container_name: vpn-xray-probe
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      - apparmor:docker-default
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m
+    mem_limit: 256m
+    pids_limit: 256
+    environment:
+      - XRAY_CONFIG=/etc/v2ray/probe.json
+      - XRAY_RELOAD=/etc/v2ray/probe.reload
+    volumes:
+      - xray_config:/etc/v2ray:rw
+    networks:
+      vpn_external:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.30.12
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 11111 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  # Tor with obfs4proxy for bridges
+  vpn-tor:
+    image: ${VPNGW_REGISTRY:-ghcr.io/whyimhr}/vpn-gateway-tor:${VPNGW_IMAGE_TAG:-latest}
+    build:
+      context: ./configs/tor
+    container_name: vpn-tor
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      - apparmor:docker-default
+    volumes:
+      - tor_config:/etc/tor:rw
+    networks:
+      vpn_external:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.30.13
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 9050 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    labels:
+      vpn.type: "tor"
+
+  subscription-manager:
+    image: ${VPNGW_REGISTRY:-ghcr.io/whyimhr}/vpn-gateway-subscription-manager:${VPNGW_IMAGE_TAG:-latest}
+    build:
+      context: ./configs/subscription-manager
+      additional_contexts:
+        common: ./configs/common
+    container_name: vpn-subscription-manager
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    user: "1000:1000"
+    environment:
+      - API_PORT=9092
+      - UPDATE_INTERVAL=${SUB_UPDATE_INTERVAL:-21600}
+      # periodic TCP probe of nodes
+      - PROBE_INTERVAL=${SUB_PROBE_INTERVAL:-3600}
+      - NODE_AUTO_SWITCH=${SUB_NODE_AUTO_SWITCH:-1}
+      - XRAY_CONFIG_DIR=/xray_config
+      - XRAY_UDP_IP=${VPN_SUBNET_PREFIX:-172.22}.30.11
+      - STATE_FILE=/sub_state/subscriptions.json
+      - SLOTS_FILE=/slots_state/slots.json
+      # deep probe (vpn-xray-probe) and auto-switch based on the slot status
+      # from vpn-manager (GET /vpns only); the only ntfy alert is
+      # "no working nodes in slot" (≤ 1 per 6 h per slot)
+      - PROBE_HOST=${VPN_SUBNET_PREFIX:-172.22}.30.12
+      - PROBE_METRICS_PORT=11111
+      - PROBE_URL=${SUB_PROBE_URL:-https://www.google.com/generate_204}
+      - PROBE_INTERVAL_S=${SUB_PROBE_INTERVAL_S:-0}
+      - MANAGER_URL=http://${VPN_SUBNET_PREFIX:-172.22}.33.2:9091
+      - METRICS_NET=${VPN_SUBNET_PREFIX:-172.22}.32.0/24
+      - INTERNAL_NET=${VPN_SUBNET_PREFIX:-172.22}.31.0/24
+      # the API answers only on loopback and these three networks, not on its vpn_external address
+      - CONTROL_NET=${VPN_SUBNET_PREFIX:-172.22}.33.0/24
+      - SLOT_DOWN_CHECKS=${SUB_SLOT_DOWN_CHECKS:-3}
+      - SWITCH_POLL_INTERVAL=${SUB_SWITCH_POLL_INTERVAL:-20}
+      - SWITCH_GLOBAL_MIN_GAP=${SUB_SWITCH_GLOBAL_MIN_GAP:-120}
+      - SWITCH_COOLDOWN=${SUB_SWITCH_COOLDOWN:-600}
+      - NTFY_URL=${NTFY_URL:-}
+      - NTFY_TOKEN=${NTFY_TOKEN:-}
+      - NTFY_TOPIC=${NTFY_TOPIC:-vpn-gateway}
+    volumes:
+      - xray_config:/xray_config:rw
+      - sub_state:/sub_state:rw
+      - slots_state:/slots_state:rw
+    networks:
+      vpn_external:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.30.4
+      vpn_internal:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.31.4
+      vpn_control:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.33.4
+      vpn_metrics: {}   # GET /metrics for Prometheus
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=32m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9092/health 2>/dev/null | grep -q ok"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  vpn-manager:
+    image: ${VPNGW_REGISTRY:-ghcr.io/whyimhr}/vpn-gateway-vpn-manager:${VPNGW_IMAGE_TAG:-latest}
+    build:
+      context: ./configs/vpn-manager
+      additional_contexts:
+        common: ./configs/common
+    container_name: vpn-manager
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    user: "1000:1000"
+    environment:
+      - AMNEZIA_HOST=${VPN_SUBNET_PREFIX:-172.22}.30.10
+      - AMNEZIA_PORT=1080
+      - TOR_HOST=${VPN_SUBNET_PREFIX:-172.22}.30.13
+      - TOR_PORT=9050
+      # subscription slots: shared vpn-xray + public slots.json (ro);
+      # manager does not mount the private subscriptions.json (URLs, nodes)
+      - XRAY_HOST=${VPN_SUBNET_PREFIX:-172.22}.30.11
+      - REGISTRY_FILE=/slots_state/slots.json
+      # one SOCKS5 port for all groups: a client rule picks the group, otherwise the default group
+      - SOCKS_PORT=1080
+      - METRICS_PORT=9091
+      - CHECK_INTERVAL=15
+      - CHECK_TIMEOUT=10
+      # deep healthcheck: CONNECT + full TLS handshake through the tunnel
+      # (catches SNI-fronted nodes that drop data after accept).
+      # DEEP_PROBE=0 falls back to a plain SOCKS5 CONNECT check.
+      - DEEP_PROBE=${MANAGER_DEEP_PROBE:-1}
+      - PROBE_TLS_HOST=${MANAGER_PROBE_TLS_HOST:-www.google.com}
+      - FAILOVER_THRESHOLD=2
+      - NTFY_URL=${NTFY_URL:-}
+      - NTFY_TOKEN=${NTFY_TOKEN:-}
+      - NTFY_TOPIC=${NTFY_TOPIC:-vpn-gateway}
+      - DOCKER_PROXY_URL=http://${VPN_SUBNET_PREFIX:-172.22}.33.6:2375
+      - SUB_MANAGER_URL=http://${VPN_SUBNET_PREFIX:-172.22}.33.4:9092
+      - METRICS_NET=${VPN_SUBNET_PREFIX:-172.22}.32.0/24
+      - INTERNAL_NET=${VPN_SUBNET_PREFIX:-172.22}.31.0/24
+      # the API answers only on loopback and these three networks, not on its vpn_external address
+      - CONTROL_NET=${VPN_SUBNET_PREFIX:-172.22}.33.0/24
+      - TOR_CONFIG_PATH=/tor_config/torrc
+    volumes:
+      - vpn_state:/vpn_state:rw
+      - tor_config:/tor_config:rw
+      - slots_state:/slots_state:ro
+      - amnezia_config:/amnezia_config:rw   # manager writes wg0.conf, amnezia reads it
+    networks:
+      vpn_internal:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.31.2
+      vpn_control:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.33.2
+      vpn_external:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.30.2
+      vpn_metrics: {}   # GET /metrics/prom for Prometheus
+    ports:
+      - "${LAN_BIND_IP:?LAN_BIND_IP is required}:1080:1080"
+      # the API is not published: Docker forwards a published port to the vpn_external address,
+      # where the API refuses. From the host: the web UI, or docker exec vpn-manager wget 127.0.0.1:9091
+    depends_on:
+      vpn-amnezia:
+        condition: service_started
+      vpn-xray:
+        condition: service_started
+      vpn-tor:
+        condition: service_started
+      socket-proxy:
+        condition: service_started
+    security_opt:
+      - no-new-privileges:true
+      - apparmor:docker-default
+    tmpfs:
+      - /tmp:noexec,nosuid,size=64m
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9091"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  vpn-web-ui:
+    image: ${VPNGW_REGISTRY:-ghcr.io/whyimhr}/vpn-gateway-web-ui:${VPNGW_IMAGE_TAG:-latest}
+    build:
+      context: ./configs/web-ui
+    container_name: vpn-web-ui
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    environment:
+      - MANAGER_IP=${VPN_SUBNET_PREFIX:-172.22}.33.2
+      - MANAGER_PORT=9091
+      - SUB_MANAGER_IP=${VPN_SUBNET_PREFIX:-172.22}.33.4
+      - SUB_MANAGER_PORT=9092
+      - INTERNAL_NET=${VPN_SUBNET_PREFIX:-172.22}.31.0/24
+    security_opt:
+      - no-new-privileges:true
+    # Behind a reverse proxy: attach the UI to its network in compose.override.yml, e.g.
+    #   services:
+    #     vpn-web-ui:
+    #       networks: [proxy]
+    #   networks:
+    #     proxy:
+    #       external: true
+    networks:
+      vpn_control:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.33.3
+    ports:
+      - "${LAN_BIND_IP:?LAN_BIND_IP is required}:8888:8080"
+    depends_on:
+      vpn-manager:
+        condition: service_started
+      subscription-manager:
+        condition: service_started
+    tmpfs:
+      - /tmp:noexec,nosuid,size=32m
+      - /var/cache/nginx:noexec,nosuid,size=64m,mode=1777
+      - /var/run:noexec,nosuid,size=16m,mode=1777
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

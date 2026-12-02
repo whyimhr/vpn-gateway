@@ -1,0 +1,109 @@
+# VPN Router — transparent routing of containers through the VPN
+# ================================================================
+# Image: the published vpn-gateway-vpn-router; set VPNGW_REGISTRY and VPNGW_IMAGE_TAG in this
+# stack's .env as in the gateway's. To build it locally instead:
+#   docker build -t ghcr.io/whyimhr/vpn-gateway-vpn-router:latest ./configs/vpn-router
+#
+# How it works (redsocks):
+#   vpn-router redirects all TCP of its network namespace via iptables
+#   to redsocks, which forwards it over SOCKS5 to vpn-manager. A container with
+#   network_mode: service:vpn-router shares this namespace and is unaware of the proxy.
+#
+# tun mode: ROUTER_MODE=tun — TUN + hev-socks5-tunnel, TCP and UDP go into the tunnel,
+#   including DNS. The stack needs devices: /dev/net/tun and dns: [1.1.1.1] on the router (otherwise
+#   Docker's embedded DNS resolves from the host namespace, outside the tunnel). UDP works only when the
+#   group's active connection carries it: the UI shows UDP per connection, Tor never has it.
+#   Healthcheck: test -f /success.
+#   ROUTER_NO_BYPASS=1 — no bypass ranges or exclusions: for routers on internal-only networks.
+#
+# Limitations (redsocks, default):
+#   - TCP only. UDP and DNS do not enter the tunnel: Docker resolves DNS via the host (DNS leak).
+#   - Inbound (peer-to-peer) connections do not work through SOCKS5.
+#     Keep Transmission and torrents on a direct connection.
+#   - App container ports are published on vpn-router, not on the container itself.
+#   - Web UI access: via LAN at IP:PORT, or through a reverse proxy: add the router to its network.
+#   - The gateway API is closed from vpn_internal; the router can reach only GET /policy on vpn-manager (:9091).
+#
+# The client group is set in the UI by a rule matching the router address or label;
+# without a rule the client uses the default group (chosen in the UI).
+# Policy: every POLICY_INTERVAL (60 s) the router asks GET /policy for the group, "no bypass"
+#   and the group's exclusion CIDRs, and applies them without a restart. Manager down — previous policy kept.
+# VPN_CLIENT_ID — optional label (a-z, 0-9, _, -; up to 32 chars): sent as the SOCKS5 username,
+#   password not checked. Needed when clients share an address; bound to the address it first appears from.
+# VPN_CLIENT_FULL_PROTECTION=1 — full client protection: only a group with UDP required, no
+#   exclusions; in any other group the manager refuses the client's connections (ERROR in router log).
+#
+# Unique IP for each vpn-router in vpn_internal (<prefix>.31.0/24):
+#   <prefix>.31.51 — first stack
+#   <prefix>.31.52 — second stack
+#   <prefix>.31.53 — etc.
+# <prefix> = VPN_SUBNET_PREFIX (default 172.22): put the gateway's value into this stack's .env too.
+#
+# Check that traffic goes through the VPN:
+#   docker exec <app-container> wget -qO- https://api.ipify.org && echo
+#   → must show the VPN server IP, not the home IP
+# ================================================================
+
+networks:
+  vpn_internal:
+    external: true
+    name: vpn-gateway_vpn_internal
+
+services:
+
+  # ── VPN Router ──────────────────────────────────────────────────────────────
+  # Change in every stack:
+  #   container_name: vpn-router-<stackname>
+  #   ipv4_address:   <prefix>.31.5X  (unique)
+  #   ports:          app container ports
+  vpn-router-STACKNAME:
+    image: ${VPNGW_REGISTRY:-ghcr.io/whyimhr}/vpn-gateway-vpn-router:${VPNGW_IMAGE_TAG:-latest}
+    container_name: vpn-router-STACKNAME
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - VPN_SOCKS5_HOST=${VPN_SUBNET_PREFIX:-172.22}.31.2    # vpn-manager — do not change
+      # - VPN_SOCKS5_PORT=1080              # vpn-manager SOCKS5 port, if changed with SOCKS_PORT there
+      # - VPN_CLIENT_ID=STACKNAME           # client label in the UI; the group rule is set there too
+      # - VPN_CLIENT_FULL_PROTECTION=1      # full client protection: only a group with UDP required
+      # - POLICY_INTERVAL=60                # GET /policy poll interval, s
+      # - ROUTER_ALLOW_CIDRS=192.168.1.0/24  # LAN ranges the app may reach; none by default
+      # - ROUTER_MODE=tun                    # TCP and UDP; needs devices and dns below
+      # - ROUTER_BYPASS_CIDRS=151.101.0.0/16 # public ranges that always bypass the VPN, e.g. a package CDN
+      # - ROUTER_NO_BYPASS=1                 # everything into the tunnel, no bypass; overrides the UI flag
+    # devices: ["/dev/net/tun"]             # ROUTER_MODE=tun only
+    # dns: ["1.1.1.1"]                      # ROUTER_MODE=tun only: DNS through the tunnel
+    networks:
+      vpn_internal:
+        ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.31.51     # unique IP per stack
+      # proxy: {}                       # reverse proxy network (declare it as external above) for the app's Web UI
+    # App container ports are published HERE, not on the containers themselves
+    # ports:
+    #   - "<LAN_IP>:PORT:PORT"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 12345"]   # redsocks is listening; for tun: test -f /success
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  # ── App container ────────────────────────────────────────────────────────────
+  # Rules:
+  #   network_mode: "service:vpn-router-STACKNAME"   ← required
+  #   depends_on: vpn-router-STACKNAME healthy       ← required
+  #   NO networks:                                   ← remove entirely
+  #   NO ports:                                      ← ports go on vpn-router above
+  myapp:
+    image: myapp:latest
+    container_name: myapp
+    restart: unless-stopped
+    network_mode: "service:vpn-router-STACKNAME"
+    depends_on:
+      vpn-router-STACKNAME:
+        condition: service_healthy
+    volumes:
+      - ./myapp:/config

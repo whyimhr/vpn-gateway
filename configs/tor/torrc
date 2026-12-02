@@ -1,0 +1,25 @@
+SocksPort 0.0.0.0:9050
+Log notice stdout
+DataDirectory /var/lib/tor
+
+ExcludeExitNodes {RU},{BY},{KZ},{CN},{IR}
+StrictNodes 0
+
+CircuitBuildTimeout 60
+LearnCircuitBuildTimeout 0
+KeepalivePeriod 60
+NumEntryGuards 4
+
+# ── Bridges ────────────────────────────────────────────────────────────────────
+# Uncomment ONE section depending on bridge type.
+# Get bridges: https://bridges.torproject.org or Telegram @GetBridgesBot
+#
+# ── obfs4 (IPv4) ───────────────────────────────────────────────────────────────
+# UseBridges 1
+# ClientTransportPlugin obfs4 exec /usr/bin/obfs4proxy
+# Bridge obfs4 IP:PORT FINGERPRINT cert=XXXX iat-mode=0
+#
+# ── webtunnel (requires IPv6 or IPv4 endpoint) ─────────────────────────────────
+# UseBridges 1
+# ClientTransportPlugin webtunnel exec /usr/local/bin/webtunnel-client
+# Bridge webtunnel IP:PORT FINGERPRINT url=https://DOMAIN/PATH ver=0.0.1

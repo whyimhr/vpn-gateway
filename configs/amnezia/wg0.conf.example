@@ -1,0 +1,18 @@
+# ================================================================
+# WireGuard config example (export from Amnezia GUI)
+# Settings → Export → WireGuard config → save as wg0.conf
+# Then encode: base64 -w0 wg0.conf
+# Paste the result as AMNEZIA_WG_CONFIG in .env / Portainer
+# ================================================================
+[Interface]
+PrivateKey = YOUR_PRIVATE_KEY_HERE
+Address = 10.X.X.X/32
+DNS = 1.1.1.1, 8.8.8.8
+# MTU = 1420   # uncomment if you see fragmentation issues
+
+[Peer]
+PublicKey = SERVER_PUBLIC_KEY_HERE
+PresharedKey = PRESHARED_KEY_HERE   # optional
+AllowedIPs = 0.0.0.0/0, ::/0
+Endpoint = SERVER_IP:SERVER_PORT
+PersistentKeepalive = 25

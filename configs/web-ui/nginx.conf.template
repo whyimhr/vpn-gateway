@@ -1,0 +1,85 @@
+worker_processes  1;
+error_log  /var/log/nginx/error.log warn;
+# nginx runs as non-root: everything it writes goes to /tmp
+pid        /tmp/nginx.pid;
+
+events { worker_connections 64; }
+
+http {
+    include       /etc/nginx/mime.types;
+    default_type  application/octet-stream;
+    client_body_temp_path /tmp/client_temp;
+    proxy_temp_path       /tmp/proxy_temp;
+    fastcgi_temp_path     /tmp/fastcgi_temp;
+    uwsgi_temp_path       /tmp/uwsgi_temp;
+    scgi_temp_path        /tmp/scgi_temp;
+
+    log_format json_log '{"time":"$time_iso8601","status":$status,'
+                         '"method":"$request_method","uri":"$uri",'
+                         '"remote":"$remote_addr","bytes":$bytes_sent}';
+    access_log /var/log/nginx/access.log json_log;
+
+    sendfile on;
+    keepalive_timeout 30;
+    server_tokens off;
+
+    server {
+        listen 8080;
+        server_name _;
+
+        # vpn_internal: apps behind vpn-router-* must not bypass API protection through nginx
+        deny ##INTERNAL_NET##;
+
+        # Security headers
+        add_header X-Frame-Options DENY always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy no-referrer always;
+        add_header Cache-Control "no-store" always;
+
+        # NOTE: Basic Auth is handled by the reverse proxy in front of this service
+        # This nginx does NOT enforce auth — it trusts the reverse proxy to do it.
+
+        # Health check — no auth (Docker healthcheck)
+        location = /health {
+            return 200 "ok\n";
+            add_header Content-Type text/plain;
+        }
+
+        # ── Proxy: vpn-manager API ────────────────────────────────
+        location /api/ {
+            proxy_pass         http://##MANAGER_IP##:##MANAGER_PORT##/;
+            proxy_set_header   Host $host;
+            # a container restart takes up to ~15 s; the response comes after it
+            proxy_read_timeout 60s;
+            proxy_connect_timeout 5s;
+            proxy_buffering    off;
+        }
+
+        # ── Proxy: subscription-manager API ──────────────────────
+        # Passes /subscriptions and /subscriptions/* to sub-manager
+        location /subscriptions {
+            proxy_pass         http://##SUB_MANAGER_IP##:##SUB_MANAGER_PORT##/subscriptions;
+            proxy_set_header   Host $host;
+            # a manual probe waits up to 45 s for fresh results
+            proxy_read_timeout 60s;
+            proxy_connect_timeout 5s;
+            proxy_buffering    off;
+        }
+
+        # Passes /exclusions and /exclusions/* to sub-manager (route bypass registry)
+        location /exclusions {
+            proxy_pass         http://##SUB_MANAGER_IP##:##SUB_MANAGER_PORT##/exclusions;
+            proxy_set_header   Host $host;
+            proxy_read_timeout 30s;
+            proxy_connect_timeout 5s;
+            proxy_buffering    off;
+        }
+
+        # ── Static Web UI ─────────────────────────────────────────
+        location / {
+            root  /usr/share/nginx/html;
+            index index.html;
+            try_files $uri $uri/ /index.html;
+        }
+    }
+}

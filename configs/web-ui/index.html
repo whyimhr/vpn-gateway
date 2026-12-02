@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VPN Gateway</title>
+<style>
+:root{color-scheme:dark;
+  --bg:#0e0f12;--surface:#15171b;--raised:#1b1e23;--hover:#20232a;--border:#272a31;--border-strong:#373b44;
+  --text:#e8e9ed;--muted:#9a9da8;--faint:#7d808b;
+  --accent:#5e6ad2;--accent-text:#a5adf5;--on-accent:#fff;
+  --ok:#3fb950;--bad:#f2555a;--warn:#d9a22b;--bad-bg:#2a1518;--warn-bg:#2a2112;
+  --shadow:0 8px 28px rgba(0,0,0,.45)}
+:root[data-theme=light]{color-scheme:light;
+  --bg:#fff;--surface:#f7f7f8;--raised:#fff;--hover:#eeeef0;--border:#e3e4e8;--border-strong:#cfd1d7;
+  --text:#1b1c1f;--muted:#5f626b;--faint:#6f727b;
+  --accent:#5e6ad2;--accent-text:#4450b8;--on-accent:#fff;
+  --ok:#1a7f37;--bad:#cf222e;--warn:#8a6100;--bad-bg:#fdecee;--warn-bg:#fbf3df;
+  --shadow:0 8px 28px rgba(20,20,30,.16)}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]){color-scheme:light;
+  --bg:#fff;--surface:#f7f7f8;--raised:#fff;--hover:#eeeef0;--border:#e3e4e8;--border-strong:#cfd1d7;
+  --text:#1b1c1f;--muted:#5f626b;--faint:#6f727b;
+  --accent:#5e6ad2;--accent-text:#4450b8;--on-accent:#fff;
+  --ok:#1a7f37;--bad:#cf222e;--warn:#8a6100;--bad-bg:#fdecee;--warn-bg:#fbf3df;
+  --shadow:0 8px 28px rgba(20,20,30,.16)}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font:13px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;min-width:1024px}
+a{color:inherit;text-decoration:none}
+h1{font-size:15px;font-weight:600}
+h2{font-size:12px;font-weight:600;color:var(--muted);margin:24px 0 8px}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+:focus-visible{outline:2px solid var(--accent-text);outline-offset:1px;border-radius:4px}
+svg.i{width:15px;height:15px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+.nav{width:208px;flex:none;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:12px 8px;height:100vh;position:sticky;top:0}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;padding:4px 8px 14px}
+.brand svg{color:var(--accent-text)}
+.nav a.item{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:6px;color:var(--muted);margin-bottom:1px}
+.nav a.item:hover{background:var(--hover);color:var(--text)}
+.nav a.item[aria-current=page]{background:var(--hover);color:var(--text);font-weight:500}
+.nav .count{margin-left:auto;font-size:11px;background:var(--bad-bg);color:var(--bad);padding:0 6px;border-radius:9px;font-weight:600}
+.foot{margin-top:auto;padding:8px;color:var(--faint);font-size:12px;display:grid;gap:6px}
+.foot .line{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:2px;border:1px solid var(--border);border-radius:7px;background:var(--bg);margin-top:4px}
+.seg button{display:flex;align-items:center;justify-content:center;height:26px;border:0;border-radius:5px;background:none;color:var(--faint);cursor:pointer}
+.seg button:hover{color:var(--text)}
+.seg button[aria-checked=true]{background:var(--hover);color:var(--text)}
+
+main{flex:1;min-width:0;height:100vh;overflow:auto}
+.top{display:flex;align-items:center;gap:10px;height:48px;padding:0 24px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:2}
+.top .sp{margin-left:auto;display:flex;gap:6px;align-items:center}
+.crumb{color:var(--muted)}.crumb:hover{color:var(--text)}
+.page{padding:16px 24px 48px;max-width:1120px}
+.hint{color:var(--muted);font-size:12px}
+
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--border-strong);border-radius:6px;background:var(--raised);color:var(--text);font:inherit;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{filter:brightness(1.1)}
+.btn.danger{color:var(--bad)}
+.btn.ghost{background:none;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{background:var(--hover);color:var(--text)}
+input,select,textarea{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border-strong);border-radius:6px;padding:4px 8px;height:28px}
+textarea{height:auto;width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;padding:8px;resize:vertical}
+label.f{display:block;margin-bottom:12px}
+label.f>span{display:block;font-size:12px;font-weight:500;margin-bottom:4px}
+label.f input,label.f select{width:100%}
+.err{color:var(--bad);font-size:12px;margin-top:4px}
+
+.st{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.st svg{width:13px;height:13px;stroke-width:2.2}
+.st.up{color:var(--ok)}.st.down{color:var(--bad)}.st.warn{color:var(--warn)}.st.unknown{color:var(--faint)}
+.st b{font-weight:500;color:var(--text)}
+.pill{font-size:11px;padding:0 6px;border:1px solid var(--border-strong);border-radius:9px;color:var(--muted);white-space:nowrap}
+.pill.manual{color:var(--warn);border-color:var(--warn)}
+
+.problems{border:1px solid var(--border);border-radius:8px;margin-bottom:16px;overflow:hidden}
+.problem{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--bad-bg);border-bottom:1px solid var(--border)}
+.problem.warn{background:var(--warn-bg)}
+.problem:last-child{border-bottom:0}
+.problem svg{color:var(--bad)}.problem.warn svg{color:var(--warn)}
+.problem a{margin-left:auto;color:var(--accent-text);font-size:12px;white-space:nowrap}
+.problem a:hover{text-decoration:underline}
+
+.list{border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.group{padding:12px 14px;border-bottom:1px solid var(--border)}
+.group:last-child{border-bottom:0}
+.g-head{display:flex;align-items:center;gap:10px}
+.g-head .name{font-weight:600;font-size:13px}
+.g-head .right{margin-left:auto;display:flex;align-items:center;gap:6px}
+.g-head select{height:26px;font-size:12px;max-width:190px}
+.g-rows{display:grid;grid-template-columns:64px 1fr;gap:4px 10px;margin-top:10px;font-size:12px}
+.g-rows dt{color:var(--faint)}
+.g-rows dd{margin:0;min-width:0}
+.chain{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.chain a{display:inline-flex;align-items:center;gap:5px;padding:1px 7px;border-radius:5px;border:1px solid transparent}
+.chain a:hover{background:var(--hover)}
+.chain a.active{border-color:var(--border-strong);background:var(--raised)}
+.chain .sep{color:var(--faint)}
+.chain small{color:var(--faint);font-size:11px}
+
+table{width:100%;border-collapse:collapse}
+th{font-size:11px;font-weight:500;color:var(--faint);text-align:left;padding:7px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:7px 12px;border-bottom:1px solid var(--border);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+tr.link{cursor:pointer}
+tr.link:hover td,tr.selected td{background:var(--surface)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sort{display:inline-flex;align-items:center;gap:3px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.sort:hover{color:var(--text)}
+.sort svg{width:12px;height:12px}
+th[aria-sort] .sort{color:var(--text)}
+td.act{text-align:right;white-space:nowrap}
+.dim{color:var(--muted)}
+.trunc{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.kv{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:12px}
+.kv dt{color:var(--faint)}.kv dd{margin:0}
+.bar{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.bar .sp{margin-left:auto}
+.notice{display:flex;gap:8px;align-items:flex-start;padding:8px 12px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--muted);font-size:12px;margin-bottom:12px}
+.notice svg{margin-top:2px}
+.notice.warn{background:var(--warn-bg);color:var(--text)}
+.notice.warn svg{color:var(--warn)}
+.notice.bad{background:var(--bad-bg);color:var(--text)}
+.notice.bad svg{color:var(--bad)}
+.result{margin-top:8px;padding:8px 12px;border-radius:6px;background:var(--surface);border:1px solid var(--border);font-size:12px}
+.empty{padding:32px;text-align:center;color:var(--muted)}
+.cidrs{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.cidrs code{background:var(--surface);border:1px solid var(--border);padding:0 5px;border-radius:4px}
+
+dialog{border:1px solid var(--border-strong);border-radius:10px;background:var(--raised);color:var(--text);box-shadow:var(--shadow);padding:0}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog.confirm{width:420px;margin:auto}
+dialog.confirm .body{padding:16px}
+dialog.confirm h3{font-size:14px;font-weight:600;margin-bottom:6px}
+dialog.confirm p{color:var(--muted);white-space:pre-line}
+.d-foot{display:flex;justify-content:flex-end;gap:6px;padding:10px 16px;border-top:1px solid var(--border)}
+dialog.panel{width:460px;max-width:none;height:100vh;max-height:none;margin:0 0 0 auto;border-radius:0;border-width:0 0 0 1px}
+dialog.panel[open]{display:flex;flex-direction:column}
+.p-head{display:flex;align-items:center;gap:8px;height:48px;padding:0 16px;border-bottom:1px solid var(--border);font-weight:600}
+.p-head .btn{margin-left:auto}
+.p-body{padding:16px;overflow:auto;flex:1}
+.types{display:grid;gap:6px}
+.type{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--border-strong);border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;width:100%}
+.type:hover{background:var(--hover)}
+.type small{display:block;color:var(--muted);font-size:12px}
+.order{display:flex;align-items:center;gap:6px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;margin-bottom:4px}
+.order .sp{margin-left:auto;display:flex;gap:2px}
+.icon{width:26px;height:26px;padding:0;justify-content:center}
+.check{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.check input{width:14px;height:14px}
+
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:grid;gap:6px;z-index:10}
+.toast{display:flex;gap:8px;align-items:center;max-width:560px;padding:8px 12px;background:var(--raised);border:1px solid var(--border-strong);border-radius:8px;box-shadow:var(--shadow)}
+.toast.bad svg{color:var(--bad)}.toast.good svg{color:var(--ok)}
+@media (prefers-reduced-motion:no-preference){.btn,.nav a.item,tr.link td{transition:background .12s}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol>
+<symbol id="overview" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></symbol>
+<symbol id="connections" viewBox="0 0 24 24"><path d="M9 7H7a5 5 0 000 10h2M15 7h2a5 5 0 010 10h-2M8 12h8"/></symbol>
+<symbol id="routing" viewBox="0 0 24 24"><path d="M6 3v12a4 4 0 004 4h8M15 16l3 3-3 3M6 7a3 3 0 100-6"/></symbol>
+<symbol id="clients" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></symbol>
+<symbol id="activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+<symbol id="up" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4M12 17v.5"/></symbol>
+<symbol id="unknown" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+<symbol id="uparrow" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+<symbol id="downarrow" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z"/></symbol>
+<symbol id="system" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></symbol>
+</defs></svg>
+
+<nav class="nav" aria-label="Main">
+  <div class="brand"><svg class="i"><use href="#shield"/></svg>VPN Gateway</div>
+  <div id="nav-items"></div>
+  <div class="foot">
+    <div class="line"><span id="foot-updated">Connecting…</span></div>
+    <div class="line"><span id="foot-conn"></span></div>
+    <div class="seg" role="radiogroup" aria-label="Theme">
+      <button type="button" role="radio" data-act="theme" data-v="light" aria-label="Light theme" title="Light"><svg class="i" aria-hidden="true"><use href="#sun"/></svg></button>
+      <button type="button" role="radio" data-act="theme" data-v="dark" aria-label="Dark theme" title="Dark"><svg class="i" aria-hidden="true"><use href="#moon"/></svg></button>
+      <button type="button" role="radio" data-act="theme" data-v="" aria-label="System theme" title="System"><svg class="i" aria-hidden="true"><use href="#system"/></svg></button>
+    </div>
+  </div>
+</nav>
+<main id="main"></main>
+<dialog class="confirm" id="confirm" aria-labelledby="c-title"><form method="dialog">
+  <div class="body"><h3 id="c-title"></h3><p id="c-text"></p></div>
+  <div class="d-foot"><button class="btn" value="no">Cancel</button><button class="btn primary" id="c-yes" value="yes"></button></div>
+</form></dialog>
+<dialog class="panel" id="panel" aria-labelledby="p-title"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+const API='/api', SUB='/subscriptions', EXC='/exclusions', POLL_MS=15000, STALE_S=180;
+const S={groups:{},valid:[],vpns:{},clients:[],subs:{},containers:null,exclusions:{},history:[],metrics:null,at:0,err:null,
+         since:null,draft:{},check:null,openExc:{},busy:{},nodeSort:null};
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ic=(n,c='i')=>`<svg class="${c}" aria-hidden="true"><use href="#${n}"/></svg>`;
+const ms=v=>v==null?'':`${Math.round(v)} ms`;
+function ago(iso){const t=Date.parse(iso);if(!t)return'never';const s=Math.max(0,(Date.now()-t)/1000);
+  if(s<60)return`${Math.round(s)}s ago`;if(s<3600)return`${Math.round(s/60)}m ago`;if(s<86400)return`${Math.round(s/3600)}h ago`;return`${Math.round(s/86400)}d ago`;}
+const stamp=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})};
+const sget=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const sset=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}};
+
+async function api(path,opts={}){
+  const o={...opts};
+  if(o.json!==undefined){o.method=o.method||'POST';o.headers={'Content-Type':'application/json'};o.body=JSON.stringify(o.json);delete o.json;}
+  const r=await fetch(path,o);
+  const t=await r.text();let d=null;try{d=t?JSON.parse(t):null}catch(e){}
+  if(!r.ok)throw new Error((d&&d.error)||`Request failed (${r.status})`);
+  return d;
+}
+function toast(msg,kind='good'){
+  const el=document.createElement('div');el.className=`toast ${kind}`;
+  el.innerHTML=ic(kind==='bad'?'warn':'up')+`<span>${esc(msg)}</span>`;
+  $('toast').append(el);setTimeout(()=>el.remove(),kind==='bad'?9000:3500);
+}
+function confirmAction(title,text,yes,danger=true){
+  const d=$('confirm');$('c-title').textContent=title;$('c-text').textContent=text;
+  const b=$('c-yes');b.textContent=yes;b.className=danger?'btn primary':'btn primary';
+  d.returnValue='';d.showModal();
+  return new Promise(res=>d.addEventListener('close',()=>res(d.returnValue==='yes'),{once:true}));
+}
+const route=()=>{const p=location.hash.replace(/^#\/?/,'').split('/').map(decodeURIComponent);return{page:p[0]||'overview',id:p[1]}};
+
+// ── Data ──────────────────────────────────────────────────────────────
+function connType(id){return id==='amnezia'?'AmneziaWG':id==='tor'?'Tor':'Xray'}
+function connContainer(id){return id==='amnezia'?'amnezia':id==='tor'?'tor':'xray'}
+function connections(){
+  const ids=[...new Set(['amnezia','tor',...Object.keys(S.subs),...Object.keys(S.vpns)])];
+  const order=id=>id==='amnezia'?2:id==='tor'?3:1;
+  return ids.sort((a,b)=>order(a)-order(b)||a.localeCompare(b));
+}
+const vpnName=id=>(S.subs[id]&&S.subs[id].name)||id;
+const vpnStatus=id=>(S.vpns[id]||{}).status||'unknown';
+const isManual=g=>typeof g.manual_override==='string'&&g.manual_override;
+// Tor SOCKS5 has no UDP ASSOCIATE: the manager reports udp=no for it
+const vpnUdp=id=>(S.vpns[id]||{}).udp||(id==='tor'?'no':'unknown');
+const udpCell=id=>{const u=vpnUdp(id);return u==='yes'?stateCell('up','Yes'):u==='no'?stateCell('down','No'):stateCell('unknown','Unknown')};
+const bytes=n=>{let v=+n||0,i=0;while(v>=1024&&i<4){v/=1024;i++}return`${i?v.toFixed(v<10?1:0):v} ${['B','KB','MB','GB','TB'][i]}`};
+const sinceText=()=>S.since?`since ${stamp(S.since)}`:'';
+// up is client to VPN, down is back; totals since traffic_since survive restarts
+const trafficCell=v=>v&&v.bytes_up!=null?`<div>↑ ${esc(bytes(v.bytes_up))}</div><div>↓ ${esc(bytes(v.bytes_down))}</div>`:'<span class="dim">—</span>';
+const groupPills=g=>g.udp_required&&g.no_bypass?'<span class="pill">Full protection</span>':
+  `${g.udp_required?'<span class="pill">UDP required</span>':''}${g.no_bypass?'<span class="pill">No bypass</span>':''}`;
+// subscription-manager node_problem: such nodes stay out of the Xray config
+const NODE_SKIP={unsupported_transport:'Transport not supported by the core',invalid_node:'Incomplete node settings',
+  domain_fronting:'TLS name differs from the Host header: Cloudflare refuses it (domain fronting)'};
+function nodeState(n){
+  if(Object.hasOwn(NODE_SKIP,n.deep_error||''))return['unsupported',n.deep_error==='invalid_node'?'Invalid':'Unsupported'];
+  if(n.deep_ok==null)return['unknown','Not checked'];
+  const age=n.deep_checked_at?(Date.now()-Date.parse(n.deep_checked_at))/1000:1e9;
+  if(age>STALE_S)return['warn','Stale'];
+  return n.deep_ok?['up','Alive']:['down','Dead'];
+}
+const stateIcon={up:'up',down:'down',warn:'warn',unknown:'unknown',unsupported:'unknown'};
+const stateCell=(k,label,sub='')=>`<span class="st ${k==='unsupported'?'unknown':k}">${ic(stateIcon[k])}<b>${esc(label)}</b>${sub?`<span class="dim">${esc(sub)}</span>`:''}</span>`;
+const vpnStateCell=id=>{const s=vpnStatus(id);return s==='up'?stateCell('up','Up',ms((S.vpns[id]||{}).ping_ms)):s==='down'?stateCell('down','Down'):stateCell('unknown','Checking')};
+const probeText={warming_up:'First node check is running',restarting:'Node check is restarting',config_error:'Node check configuration was rejected',
+  probe_unavailable:'Node check is unavailable: auto-switch is paused',breaker:'All nodes look dead at once: auto-switch is paused, this usually means the connection itself is down'};
+const switchText={idle:'Waiting',cooldown:'Cooling down after a switch',no_candidates:'No working node to switch to',disabled:'Disabled',manager_unavailable:'Manager is unavailable'};
+
+function problems(){
+  const out=[];
+  for(const[gid,g]of Object.entries(S.groups)){
+    const eff=isManual(g)||g.active_vpn;
+    const alive=(g.vpns||[]).filter(v=>vpnStatus(v)==='up');
+    if(!(g.vpns||[]).length)out.push({bad:1,text:`${g.name} has no connections: its clients are refused`,href:'#/connections',cta:'Add connection'});
+    else if(!alive.length&&(g.vpns||[]).some(v=>vpnStatus(v)==='down'))out.push({bad:1,text:`${g.name} has no working connection`,href:`#/overview`,cta:'Review chain'});
+    else if(vpnStatus(eff)==='down')out.push({bad:1,text:`${g.name} is routed through ${vpnName(eff)}, which is down`,href:`#/connections/${encodeURIComponent(eff)}`,cta:'Open connection'});
+  }
+  for(const[id,s]of Object.entries(S.subs)){
+    const link=`#/connections/${encodeURIComponent(id)}`;
+    if(s.last_error)out.push({text:`${s.name}: last update failed: ${s.last_error}`,href:link,cta:'Open connection'});
+    if(s.autoswitch&&s.autoswitch.state==='no_candidates')out.push({bad:1,text:`${s.name}: no working node to switch to`,href:link,cta:'Open connection'});
+  }
+  const first=Object.keys(S.subs)[0];
+  const ps=first&&S.subs[first].probe_state;
+  if(ps&&probeText[ps]&&ps!=='warming_up'&&ps!=='restarting')out.push({text:probeText[ps],href:`#/connections/${encodeURIComponent(first)}`,cta:'Open connection'});
+  return out;
+}
+
+async function load(){
+  const {page}=route();
+  const want=[[`${API}/groups`,d=>{S.groups=d.groups||{};S.defaultGroup=d.default_group;S.valid=d.valid_vpns||[];S.since=d.traffic_since||null}],[`${API}/vpns`,d=>{S.vpns=d||{}}],[SUB,d=>{S.subs=d||{}}],[`${API}/metrics`,d=>{S.metrics=d}]];
+  if(page==='connections')want.push([`${API}/containers`,d=>{S.containers=d}]);
+  if(page==='routing')want.push([EXC,d=>{S.exclusions=d||{}}]);
+  if(page==='clients')want.push([`${API}/clients`,d=>{S.clients=(d&&d.clients)||[]}]);
+  if(page==='activity')want.push([`${API}/history`,d=>{S.history=d||[]}]);
+  const res=await Promise.allSettled(want.map(([u,f])=>api(u).then(f)));
+  const fail=res.find(r=>r.status==='rejected');
+  S.err=fail?fail.reason.message:null;
+  if(!fail)S.at=Date.now();
+}
+const editing=()=>{const a=document.activeElement;return a&&$('main').contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)};
+async function refresh(force){await load();renderShell();if(force||!editing())renderMain();}
+
+// ── Shell ─────────────────────────────────────────────────────────────
+function renderShell(){
+  const {page}=route(),n=problems().filter(p=>p.bad).length;
+  $('nav-items').innerHTML=[['overview','Overview'],['clients','Clients'],['connections','Connections'],['routing','Routing'],['activity','Activity']].map(([k,l])=>
+    `<a class="item" href="#/${k}" ${page===k?'aria-current="page"':''}>${ic(k)}${l}${k==='overview'&&n?`<span class="count" aria-label="${n} problems">${n}</span>`:''}</a>`).join('');
+  $('foot-updated').textContent=S.err?`Update failed: ${S.err}`:S.at?`Updated ${ago(new Date(S.at).toISOString())}`:'Connecting…';
+  const c=S.metrics&&S.metrics.connections;$('foot-conn').textContent=c==null?'':`${c} open connection${c===1?'':'s'}`;
+}
+function pageHead(title,actions='',crumb=''){return`<header class="top">${crumb}<h1>${esc(title)}</h1><div class="sp">${actions}</div></header>`}
+
+// ── Overview ──────────────────────────────────────────────────────────
+function groupRow(gid,g){
+  const eff=isManual(g)||g.active_vpn,manual=isManual(g);
+  const options=[`<option value="">Automatic</option>`,...S.valid.filter(v=>!(g.udp_required&&v==='tor')).map(v=>`<option value="${esc(v)}" ${manual===v?'selected':''}>${esc(vpnName(v))}</option>`)].join('');
+  const chain=(g.vpns||[]).map((v,i)=>`${i?`<span class="sep">${ic('next')}</span>`:''}<a class="${v===eff?'active':''}" href="#/connections/${encodeURIComponent(v)}">
+    <span class="st ${vpnStatus(v)==='up'?'up':vpnStatus(v)==='down'?'down':'unknown'}">${ic(vpnStatus(v)==='up'?'up':vpnStatus(v)==='down'?'down':'unknown')}</span>${esc(vpnName(v))}${(S.vpns[v]||{}).ping_ms!=null?` <small>${esc(ms(S.vpns[v].ping_ms))}</small>`:''}${vpnUdp(v)==='no'?' <small>no UDP</small>':''}</a>`).join('')||'<span class="dim">No connections</span>';
+  const clients=g.clients===undefined?`<span class="dim">Not reported yet</span>`:!g.clients.length?`<span class="dim">No clients</span>`:
+    g.clients.map(c=>`<span>${esc(c.name)} <span class="dim">${esc(c.connections)}</span></span>`).join(' &nbsp;·&nbsp; ');
+  return`<section class="group" aria-label="${esc(g.name)}">
+    <div class="g-head"><span class="name">${esc(g.name)}</span>${g.default?'<span class="pill">Default</span>':''}
+      ${vpnStateCell(eff)}<span class="dim">via ${esc(vpnName(eff))}</span>
+      ${manual?'<span class="pill manual">Pinned</span>':''}
+      ${groupPills(g)}
+      ${g.notify===false?'<span class="pill">Notifications off</span>':''}
+      <div class="right"><label class="hint" for="sw-${esc(gid)}">Route</label>
+        <select id="sw-${esc(gid)}" data-change="switch" data-gid="${esc(gid)}">${options}</select>
+        <button class="btn" data-act="edit-group" data-gid="${esc(gid)}">Edit</button>
+        ${g.default?'':`<button class="btn ghost danger" data-act="del-group" data-gid="${esc(gid)}">Delete</button>`}</div></div>
+    <dl class="g-rows"><dt>Clients</dt><dd>${clients}</dd><dt>Chain</dt><dd class="chain">${chain}</dd></dl>
+  </section>`;
+}
+function viewOverview(){
+  const p=problems();
+  return pageHead('Overview',`<button class="btn primary" data-act="add-group">${ic('plus')}New group</button>`)+`<div class="page">
+    ${p.length?`<div class="problems" role="alert">${p.map(x=>`<div class="problem ${x.bad?'':'warn'}">${ic('warn')}<span>${esc(x.text)}</span><a href="${esc(x.href)}">${esc(x.cta)}</a></div>`).join('')}</div>`:''}
+    <div class="list">${Object.entries(S.groups).map(([g,v])=>groupRow(g,v)).join('')||'<div class="empty">Loading groups…</div>'}</div>
+  </div>`;
+}
+
+// ── Connections ───────────────────────────────────────────────────────
+function connDetail(id){
+  if(id==='amnezia'||id==='tor')return S.containers&&S.containers[id]?`Container ${S.containers[id].status}`:'';
+  const s=S.subs[id];if(!s)return'';
+  const n=s.selected_node;
+  return`${s.alive_nodes??'?'}/${s.node_count} alive${n?` · ${n.name}`:''}`;
+}
+function viewConnections(){
+  const rows=connections().map(id=>`<tr class="link" data-href="#/connections/${encodeURIComponent(id)}">
+    <td class="dim">${esc(connType(id))}</td>
+    <td><a href="#/connections/${encodeURIComponent(id)}"><b style="font-weight:500">${esc(vpnName(id))}</b></a></td>
+    <td>${vpnStateCell(id)}</td><td>${udpCell(id)}</td><td class="num dim">${trafficCell(S.vpns[id])}</td>
+    <td class="dim trunc">${esc(connDetail(id))}</td><td class="act dim">${ic('next')}</td></tr>`).join('');
+  return pageHead('Connections',`<button class="btn primary" data-act="add-conn">${ic('plus')}Add connection</button>`)+
+    `<div class="page"><div class="list"><table><thead><tr><th>Type</th><th>Name</th><th>Status</th>
+      <th title="Checked every few minutes, every cycle for a group with UDP required; unknown again after a node switch">UDP</th>
+      <th class="num" title="Up: sent to the VPN. Down: received. ${esc(sinceText())}">Traffic</th><th>Detail</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="hint" style="margin-top:8px">UDP is checked every few minutes, and every cycle for connections of a group with UDP required. After a node switch it is unknown until the next check.
+      Traffic ${esc(sinceText())}: up is sent to the VPN, down is received.</p></div>`;
+}
+function vpnKv(id){
+  const v=S.vpns[id]||{},slot=id!=='tor'&&id!=='amnezia';
+  const note=id==='tor'?'Tor SOCKS5 has no UDP':(v.udp_required?'checked every cycle: a group requires UDP':'checked every few minutes')+(slot?', unknown again after a node switch':'');
+  return`<dt>UDP</dt><dd>${udpCell(id)} <span class="dim">${esc(note)}</span></dd>
+    <dt>Traffic</dt><dd>${v.bytes_up!=null?`↑ ${esc(bytes(v.bytes_up))} · ↓ ${esc(bytes(v.bytes_down))} <span class="dim">${esc(sinceText())}</span>`:'<span class="dim">Not reported yet</span>'}</dd>`;
+}
+function containerBlock(id){
+  const c=connContainer(id),info=S.containers&&!S.containers.error&&S.containers[c];
+  if(S.containers&&S.containers.error)return`<h2>Container</h2><div class="notice">${ic('info')}<span>Docker proxy is unavailable.</span></div>`;
+  const running=info&&info.running;
+  return`<h2>Container</h2><div class="bar"><span class="st ${running?'up':'down'}">${ic(running?'up':'down')}<b>vpn-${esc(c)}</b><span class="dim">${esc(info?info.status:'loading')}</span></span>
+    <span class="sp"></span>
+    <button class="btn" data-act="container" data-c="${esc(c)}" data-a="start" ${running?'disabled':''}>Start</button>
+    <button class="btn" data-act="container" data-c="${esc(c)}" data-a="restart">Restart</button>
+    <button class="btn danger" data-act="container" data-c="${esc(c)}" data-a="stop" ${running?'':'disabled'}>Stop</button></div>
+    <dl class="kv"><dt>Image</dt><dd>${info&&info.image?`<code>${esc(info.image)}</code>${info.image_id?` <span class="dim mono" title="${esc(info.image_id)}">${esc(info.image_id.replace('sha256:','').slice(0,12))}</span>`:''}`:'<span class="dim">Not reported yet</span>'}</dd></dl>`;
+}
+const usedBy=id=>Object.values(S.groups).filter(g=>(g.vpns||[]).includes(id)).map(g=>g.name).join(', ')||'No groups';
+// Nodes without a value stay last in both directions: a dead node is never a useful first row
+function sortedNodes(nodes){
+  const o=S.nodeSort;if(!o)return nodes;
+  return[...nodes].sort((a,b)=>{const x=a[o.key],y=b[o.key];
+    if(x==null||y==null)return x==null&&y==null?a.index-b.index:x==null?1:-1;
+    return(x-y)*o.dir||a.index-b.index});
+}
+function sortHead(key,label){
+  const o=S.nodeSort,on=o&&o.key===key;
+  return`<th class="num" ${on?`aria-sort="${o.dir>0?'ascending':'descending'}"`:''}><button type="button" class="sort" data-act="sort-nodes" data-k="${key}">${label}${on?ic(o.dir>0?'uparrow':'downarrow'):''}</button></th>`;
+}
+function viewXray(id){
+  const s=S.subs[id];
+  if(!s)return pageHead(id,'',`<a class="crumb" href="#/connections">Connections</a><span class="dim">/</span>`)+`<div class="page"><div class="empty">Connection not found.</div></div>`;
+  const a=s.autoswitch||{},busy=S.busy[id];
+  const nodes=sortedNodes(s.nodes||[]).map(n=>{const[k,l]=nodeState(n),sel=n.index===s.selected_index;
+    return`<tr class="${sel?'selected':''}"><td class="num dim">${esc(n.index)}</td>
+      <td><span class="trunc" style="display:inline-block;vertical-align:bottom">${esc(n.name)}</span>${sel?' <span class="pill">In use</span>':''}</td>
+      <td class="dim">${esc(n.protocol)} · ${esc(n.network)}</td><td>${stateCell(k,l)}</td>
+      <td class="num">${esc(ms(n.deep_ms))}</td><td class="num dim">${esc(ms(n.ping_ms))}</td>
+      <td class="dim trunc" style="max-width:220px" title="${esc(n.deep_error||'')}">${esc(k==='down'?(n.deep_error||''):k==='unsupported'?NODE_SKIP[n.deep_error]:'')}</td>
+      <td class="act">${sel?'':`<button class="btn" data-act="use-node" data-id="${esc(id)}" data-i="${esc(n.index)}" data-dead="${k==='down'?1:0}">Use</button>`}</td></tr>`}).join('');
+  const urls=(s.urls||[]).map((u,i)=>{let label=u;try{label=/^https?:/.test(u)?new URL(u).host:u.split('://')[0]+' link'}catch(e){label='Link'}
+    return`<tr><td>${esc(label)}</td><td class="act"><button class="btn ghost danger" data-act="del-url" data-id="${esc(id)}" data-i="${i}">Remove</button></td></tr>`}).join('');
+  const ps=s.probe_state;
+  return pageHead(s.name,`<button class="btn" data-act="update-sub" data-id="${esc(id)}">Update</button>
+      <button class="btn" data-act="probe" data-id="${esc(id)}" ${busy?'disabled':''}>${busy?'Checking…':'Check now'}</button>
+      <button class="btn" data-act="rename" data-id="${esc(id)}">Rename</button>
+      <button class="btn danger" data-act="del-slot" data-id="${esc(id)}">Delete</button>`,
+    `<a class="crumb" href="#/connections">Connections</a><span class="dim">/</span>`)+`<div class="page">
+    ${ps&&probeText[ps]?`<div class="notice ${ps==='warming_up'?'':'warn'}">${ic('info')}<span>${esc(probeText[ps])}.</span></div>`:''}
+    ${s.last_error?`<div class="notice warn">${ic('warn')}<span>Last update failed: ${esc(s.last_error)}. Previous nodes are kept.</span></div>`:''}
+    <dl class="kv"><dt>Status</dt><dd>${vpnStateCell(id)}</dd>${vpnKv(id)}<dt>Nodes</dt><dd>${esc(s.alive_nodes??'?')} of ${esc(s.node_count)} alive${s.deep_probed_at?` · checked ${esc(ago(s.deep_probed_at))}`:''}</dd>
+      <dt>Auto-switch</dt><dd>${esc(switchText[a.state]||a.state||'')}${a.cooldown_until?` until ${esc(stamp(a.cooldown_until))}`:''}</dd>
+      <dt>Last switch</dt><dd>${s.last_switch?`${esc(ago(s.last_switch.at))}: ${esc(s.last_switch.from_name)} ${ic('arrow')} ${esc(s.last_switch.to_name)}`:'<span class="dim">None</span>'}</dd>
+      <dt>Used by</dt><dd>${esc(usedBy(id))}</dd><dt>Port</dt><dd class="mono">${esc(s.port)}</dd><dt>Updated</dt><dd>${esc(ago(s.last_updated))}</dd></dl>
+    <h2>Nodes</h2>
+    ${nodes?`<div class="list"><table><thead><tr><th class="num">#</th><th>Name</th><th>Type</th><th>Check</th>${sortHead('deep_ms','Latency')}${sortHead('ping_ms','TCP')}<th>Reason</th><th></th></tr></thead><tbody>${nodes}</tbody></table></div>`:
+      `<div class="list"><div class="empty">No nodes yet. ${s.url_count?'Update the subscription to fetch them.':'Add a source below.'}</div></div>`}
+    <h2>Sources</h2>
+    <div class="list"><table><tbody>${urls||'<tr><td class="dim">No sources</td></tr>'}</tbody></table></div>
+    <form class="bar" style="margin-top:8px" data-submit="add-url" data-id="${esc(id)}">
+      <input type="password" name="url" style="flex:1" autocomplete="off" aria-label="Subscription URL or proxy link" placeholder="https://… or vless://, trojan://, ss://, vmess://" value="${esc(S.draft['url-'+id]||'')}" data-draft="url-${esc(id)}">
+      <button class="btn">Add source</button></form>
+    ${containerBlock(id)}
+    <p class="hint" style="margin-top:10px">Xray runs every subscription in one process. Restarting it, or choosing another node, briefly interrupts all subscription connections.</p>
+  </div>`;
+}
+function viewConfig(id){
+  const key='cfg-'+id,amnezia=id==='amnezia';
+  if(S.draft[key]===undefined&&!S.busy[key]){S.busy[key]=1;api(`${API}/${id}/config`).then(d=>{S.draft[key]=(d&&d.config)||''}).catch(e=>{S.draft[key]='';toast(`Load failed: ${e.message}`,'bad')}).finally(()=>{S.busy[key]=0;renderMain()});}
+  return pageHead(connType(id),`<button class="btn" data-act="reload-cfg" data-id="${esc(id)}">Reload</button>
+      <button class="btn primary" data-act="save-cfg" data-id="${esc(id)}">Save &amp; restart</button>`,`<a class="crumb" href="#/connections">Connections</a><span class="dim">/</span>`)+`<div class="page">
+    <dl class="kv"><dt>Status</dt><dd>${vpnStateCell(id)}</dd>${vpnKv(id)}<dt>Used by</dt><dd>${esc(usedBy(id))}</dd>${(S.vpns[id]||{}).last_success?`<dt>Last success</dt><dd>${esc(ago(S.vpns[id].last_success))}</dd>`:''}</dl>
+    <h2>Configuration</h2>
+    ${amnezia?`<div class="bar"><label class="btn" for="cfg-file">Load .conf file</label><input id="cfg-file" type="file" accept=".conf,text/plain" hidden data-change="cfg-file"><span class="hint">Keys are hidden when shown here. Paste the full configuration to replace it.</span></div>`:''}
+    <textarea rows="16" aria-label="${esc(connType(id))} configuration" spellcheck="false" data-draft="${esc(key)}">${esc(S.draft[key]??'')}</textarea>
+    ${containerBlock(id)}
+  </div>`;
+}
+
+// ── Routing ───────────────────────────────────────────────────────────
+function groupNames(ids){
+  if(!ids||!ids.length)return'All groups';
+  return ids.map(g=>(S.groups[g]||{}).name||g).join(', ');
+}
+function viewRouting(){
+  const rows=Object.entries(S.exclusions).sort((a,b)=>String(a[1].name).localeCompare(String(b[1].name))).map(([id,e])=>`<tr>
+    <td><b style="font-weight:500">${esc(e.name)}</b>${e.description?`<div class="dim">${esc(e.description)}</div>`:''}
+      ${S.openExc[id]?`<div class="cidrs">${(e.cidrs||[]).map(c=>`<code>${esc(c)}</code>`).join('')}</div>`:''}</td>
+    <td class="dim">${esc(groupNames(e.groups))}</td>
+    <td class="num"><button class="btn ghost" data-act="toggle-exc" data-id="${esc(id)}" aria-expanded="${!!S.openExc[id]}">${esc(e.cidr_count??(e.cidrs||[]).length)} CIDR ${ic(S.openExc[id]?'uparrow':'downarrow')}</button></td>
+    <td class="act"><button class="btn" data-act="edit-exc" data-id="${esc(id)}">Edit</button> <button class="btn ghost danger" data-act="del-exc" data-id="${esc(id)}">Delete</button></td></tr>`).join('');
+  const r=S.check;
+  const result=!r?'':r.error?`<div class="result" role="status"><span class="st down">${ic('warn')}<b>${esc(r.error)}</b></span></div>`:
+    r.matches.length?`<div class="result" role="status"><span class="st warn">${ic('arrow')}<b>${esc(r.ip)} bypasses the VPN</b></span>${r.matches.map(m=>`<div class="dim" style="margin-top:4px">${esc(groupNames(m.groups))} · ${esc(m.name)} · <code>${esc(m.cidr)}</code></div>`).join('')}</div>`:
+    `<div class="result" role="status"><span class="st up">${ic('up')}<b>${esc(r.ip)} goes through the VPN</b></span><div class="dim" style="margin-top:4px">No list matches this address. Private ranges and the Alpine CDN always bypass the VPN.</div></div>`;
+  return pageHead('Routing',`<button class="btn primary" data-act="add-exc">${ic('plus')}Add list</button>`)+`<div class="page">
+    <h2 style="margin-top:0">Check an address</h2>
+    <form class="bar" data-submit="check" style="margin-bottom:0"><input name="ip" style="width:240px" aria-label="IP address" placeholder="203.0.113.10" value="${esc(S.draft.checkIp||'')}" data-draft="checkIp"><button class="btn">Check</button></form>
+    ${result}
+    <h2>Bypass lists</h2>
+    <div class="notice">${ic('info')}<span>Routers pick up changes within a minute, without a restart.</span></div>
+    <div class="list">${rows?`<table><thead><tr><th>Name</th><th>Applies to</th><th class="num">Size</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty">No lists: everything goes through the VPN.</div>'}</div>
+    <p class="hint" style="margin-top:8px">Private ranges and the Alpine CDN always bypass the VPN. They are set in the router and are not listed here.</p>
+  </div>`;
+}
+
+// ── Activity ──────────────────────────────────────────────────────────
+function viewActivity(){
+  const rows=[...S.history].reverse().slice(0,100).map(e=>`<tr><td class="dim" style="white-space:nowrap" title="${esc(stamp(e.timestamp))}">${esc(ago(e.timestamp))}</td>
+    <td>${esc(e.group_name||e.group_id)}</td><td>${e.from_vpn||e.to_vpn?`${esc(e.from_vpn)} ${e.from_vpn&&e.to_vpn?ic('arrow'):''} ${esc(e.to_vpn)}`:'<span class="dim">Config</span>'}</td><td class="dim">${esc(e.reason)}</td></tr>`).join('');
+  return pageHead('Activity')+`<div class="page">${S.err?`<div class="notice warn">${ic('warn')}<span>Could not load activity: ${esc(S.err)}</span></div>`:''}
+    <div class="list">${rows?`<table><thead><tr><th>When</th><th>Group</th><th>Change</th><th>Reason</th></tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty">No events yet.</div>'}</div></div>`;
+}
+// ── Clients ───────────────────────────────────────────────────────────
+const gName=gid=>(S.groups[gid]||{}).name||gid;
+const ruleGroup=c=>c.group&&S.groups[c.group]?c.group:null;
+// Same fallback as the manager: a client without a rule uses the default group
+const defaultGroup=()=>S.defaultGroup;
+const udpGroup=gid=>!!(S.groups[gid]||{}).udp_required;
+const protectedClient=c=>!!(c.full_protection||c.full_protection_router);
+function clientWarn(c,gid){
+  const g=S.groups[gid];if(!g)return'';
+  const eff=isManual(g)||g.active_vpn;
+  if(c.mode==='tun'&&vpnUdp(eff)==='no')return`UDP and DNS do not work: ${vpnName(eff)} has no UDP`;
+  if(c.mode==='redsocks'&&g.udp_required)return`UDP and DNS go around the tunnel: redsocks mode does not carry UDP, and ${g.name} requires it`;
+  return'';
+}
+// refused: a full protection client in a group without UDP required, the manager rejects its connections
+const refusedText=gid=>`Connections refused: ${gName(gid)} has no UDP required`;
+const warnLine=(w,k='warn')=>w?`<div class="st ${k}" style="white-space:normal;margin-top:2px">${ic('warn')}<span>${esc(w)}</span></div>`:'';
+function protectionCell(c,g){
+  if(protectedClient(c))return`Full${c.full_protection_router?' <span class="dim">router</span>':''}`;
+  if(g.no_bypass)return'No bypass <span class="dim">group</span>';
+  return c.no_bypass?'No bypass':'<span class="dim">None</span>';
+}
+function viewClients(){
+  const rows=S.clients.map(c=>{const gid=c.effective_group;
+    return`<tr><td><b style="font-weight:500">${esc(c.display_name)}</b>${warnLine(c.refused&&refusedText(gid),'down')}${warnLine(clientWarn(c,gid))}</td>
+      <td>${c.label?`<div>${esc(c.label)}</div>`:''}<div class="mono dim">${esc(c.addr)}</div></td><td class="dim">${esc(c.mode||'—')}</td>
+      <td>${esc(gName(gid))} <span class="dim">${ruleGroup(c)?'rule':'default'}</span></td>
+      <td>${protectionCell(c,S.groups[gid]||{})}</td><td class="num dim">${trafficCell(c)}</td>
+      <td class="num">${esc(c.connections)}</td><td class="dim" style="white-space:nowrap" title="${esc(stamp(c.last_seen))}">${esc(ago(c.last_seen))}</td>
+      <td class="act"><button class="btn" data-act="edit-client" data-id="${esc(c.id)}">Edit</button></td></tr>`}).join('');
+  return pageHead('Clients')+`<div class="page">
+    <div class="notice">${ic('info')}<span>A client is its address, or its SOCKS5 label when several clients share an address. Without a rule it uses the default group. Mode (redsocks or tun) is set in compose and only shown here.</span></div>
+    <div class="list">${rows?`<table><thead><tr><th>Name</th><th>Label / address</th><th>Mode</th><th>Group</th><th>Protection</th>
+      <th class="num" title="Up: sent by the client. Down: received. ${esc(sinceText())}">Traffic</th><th class="num">Connections</th><th>Last seen</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:
+      '<div class="empty">No clients yet: a client appears with its first connection.</div>'}</div>
+    ${rows?`<p class="hint" style="margin-top:8px">Traffic ${esc(sinceText())}, kept across restarts: up is sent by the client, down is received.</p>`:''}</div>`;
+}
+function renderMain(){
+  const {page,id}=route();
+  const m=$('main'),scroll=m.scrollTop;
+  m.innerHTML=page==='connections'?(id?((id==='amnezia'||id==='tor')?viewConfig(id):viewXray(id)):viewConnections()):
+    page==='clients'?viewClients():page==='routing'?viewRouting():page==='activity'?viewActivity():viewOverview();
+  m.scrollTop=scroll;
+}
+
+// ── Panels ────────────────────────────────────────────────────────────
+function openPanel(title,body){
+  const p=$('panel');
+  p.innerHTML=`<div class="p-head"><span id="p-title">${esc(title)}</span><button class="btn ghost" data-act="close-panel" aria-label="Close">${ic('down')}</button></div><div class="p-body">${body}</div>`;
+  if(!p.open)p.showModal();
+}
+const closePanel=()=>$('panel').close();
+function panelAddType(){
+  const has=id=>`<small>${vpnStatus(id)==='up'?'Running':'Not working'}: edit its configuration</small>`;
+  openPanel('Add connection',`<div class="types">
+    <button class="type" data-act="add-xray">${ic('connections')}<span>Xray subscription<small>A subscription URL or a single proxy link</small></span></button>
+    <button class="type" data-act="goto" data-href="#/connections/amnezia">${ic('shield')}<span>AmneziaWG${has('amnezia')}</span></button>
+    <button class="type" data-act="goto" data-href="#/connections/tor">${ic('shield')}<span>Tor${has('tor')}</span></button></div>`);
+}
+function panelAddXray(){
+  openPanel('Add Xray subscription',`<form data-submit="create-slot">
+    <label class="f"><span>Name</span><input name="name" required autocomplete="off"></label>
+    <label class="f"><span>Subscription URL or proxy link</span><input name="url" type="password" autocomplete="off" placeholder="https://…"></label>
+    <p class="hint" style="margin-bottom:12px">Nodes are fetched and checked after saving. Adding a connection does not change any group: add it to a group chain afterwards.</p>
+    <div class="err" id="panel-err" role="alert"></div>
+    <div class="d-foot" style="padding:12px 0 0;border:0"><button type="button" class="btn" data-act="add-conn">Back</button><button class="btn primary">Add connection</button></div></form>`);
+}
+let groupDraft=null;
+// gid null: a new group; clients join it by a rule, or all clients without a rule if it is the default
+function panelGroup(gid){
+  const g=gid?S.groups[gid]:{name:'',vpns:[],notify:true,udp_required:false,no_bypass:false,default:false};
+  if(!groupDraft||groupDraft.gid!==gid)groupDraft={gid,name:g.name,vpns:[...(g.vpns||[])],notify:g.notify!==false,udp:!!g.udp_required,nb:!!g.no_bypass,def:!!g.default};
+  const d=groupDraft,avail=S.valid.filter(v=>!d.vpns.includes(v)&&!(d.udp&&v==='tor'));
+  openPanel(gid?`Edit ${g.name}`:'New group',`<form data-submit="save-group">
+    <label class="f"><span>Name</span><input name="name" value="${esc(d.name)}" required data-gdraft="name"></label>
+    <div class="f" style="margin-bottom:12px"><span style="display:block;font-size:12px;font-weight:500;margin-bottom:4px">Failover order</span>
+      ${d.vpns.map((v,i)=>`<div class="order">${vpnStateCell(v)}<span>${esc(vpnName(v))}</span><span class="dim">UDP ${esc(vpnUdp(v))}</span><span class="sp">
+        <button type="button" class="btn ghost icon" aria-label="Move ${esc(vpnName(v))} up" data-act="gmove" data-i="${i}" data-d="-1" ${i?'':'disabled'}>${ic('uparrow')}</button>
+        <button type="button" class="btn ghost icon" aria-label="Move ${esc(vpnName(v))} down" data-act="gmove" data-i="${i}" data-d="1" ${i<d.vpns.length-1?'':'disabled'}>${ic('downarrow')}</button>
+        <button type="button" class="btn ghost icon danger" aria-label="Remove ${esc(vpnName(v))}" data-act="gdel" data-i="${i}" ${d.vpns.length>1?'':'disabled'}>${ic('down')}</button></span></div>`).join('')||'<p class="hint">No connections yet: add one below.</p>'}
+    </div>
+    ${avail.length?`<div class="bar"><select id="gadd" aria-label="Connection to add" style="flex:1">${avail.map(v=>`<option value="${esc(v)}">${esc(vpnName(v))}</option>`).join('')}</select><button type="button" class="btn" data-act="gadd">Add</button></div>`:''}
+    <p class="hint" style="margin-bottom:12px">The first working connection is used.${gid?' Saving clears a pinned route.':' Clients join it by a rule on the Clients page.'}</p>
+    <label class="check"><input type="checkbox" name="default" ${d.def?'checked':''} ${g.default?'disabled':''} data-gdraft="def">Default group</label>
+    <p class="hint" style="margin-bottom:12px">${g.default?'Clients without a rule use this group. To change it, make another group the default.':'Clients without a rule will use this group instead of the current default.'}</p>
+    <label class="check"><input type="checkbox" name="udp" ${d.udp?'checked':''} data-change="gudp">UDP required</label>
+    <p class="hint" style="margin-bottom:12px">Failover, return and node switches use only connections that pass UDP. Tor cannot be used. Full protection clients can only be in such a group.</p>
+    ${d.udp&&d.vpns.includes('tor')?`<div class="notice warn">${ic('warn')}<span>Tor has no UDP: remove it to save with UDP required.</span></div>`:''}
+    <label class="check"><input type="checkbox" name="no_bypass" ${d.nb?'checked':''} data-gdraft="nb">No bypass</label>
+    <p class="hint" style="margin-bottom:12px">Bypass lists and the router bypass ranges (ROUTER_BYPASS_CIDRS) do not apply to clients of this group: all their traffic goes through the VPN.</p>
+    <label class="check"><input type="checkbox" name="notify" ${d.notify?'checked':''} data-gdraft="notify">Send notifications</label>
+    <p class="hint" style="margin-bottom:12px">Failover, no working connection, and recovery of this group.</p>
+    <div class="err" id="panel-err" role="alert"></div>
+    <div class="d-foot" style="padding:12px 0 0;border:0"><button class="btn primary">${gid?'Save':'Create group'}</button></div></form>`);
+}
+function panelExc(id){
+  const e=id?S.exclusions[id]:{name:'',description:'',cidrs:[],groups:[]};
+  const gs=e.groups||[];
+  openPanel(id?`Edit ${e.name}`:'Add bypass list',`<form data-submit="save-exc" data-id="${esc(id||'')}">
+    <label class="f"><span>Name</span><input name="name" value="${esc(e.name)}" required autocomplete="off"></label>
+    <label class="f"><span>Description</span><input name="description" value="${esc(e.description)}" autocomplete="off"></label>
+    <label class="f"><span>IP addresses or CIDR, comma or one per line</span><textarea name="cidrs" rows="8" spellcheck="false">${esc((e.cidrs||[]).join('\n'))}</textarea></label>
+    <fieldset style="border:0;padding:0;margin-bottom:12px"><legend style="font-size:12px;font-weight:500;margin-bottom:4px">Applies to</legend>
+      <label class="check"><input type="checkbox" name="all" ${gs.length?'':'checked'} data-change="exc-all">All groups</label>
+      ${Object.entries(S.groups).map(([g,v])=>`<label class="check"><input type="checkbox" name="group" value="${esc(g)}" ${gs.includes(g)?'checked':''} ${gs.length?'':'disabled'}>${esc(v.name)}</label>`).join('')}
+    </fieldset>
+    <p class="hint" style="margin-bottom:12px">Routers pick up changes within a minute.</p>
+    <div class="err" id="panel-err" role="alert"></div>
+    <div class="d-foot" style="padding:12px 0 0;border:0"><button class="btn primary">Save</button></div></form>`);
+}
+let clientDraft=null;
+function panelClient(id){
+  const c=S.clients.find(x=>x.id===id);if(!c)return;
+  if(!clientDraft||clientDraft.id!==id)clientDraft={id,name:c.name||'',group:ruleGroup(c)||'',no_bypass:!!c.no_bypass,full:!!c.full_protection};
+  const d=clientDraft,pg=defaultGroup(),prot=d.full||!!c.full_protection_router;
+  // a full protection client gets only UDP required groups; otherwise the first such group
+  let ids=Object.keys(S.groups);
+  if(prot){ids=ids.filter(udpGroup);if(!udpGroup(d.group||pg)&&ids.length)d.group=ids[0];}
+  const gid=d.group||pg,g=S.groups[gid]||{},nb=prot||!!g.no_bypass,w=clientWarn(c,gid),refuse=prot&&!udpGroup(gid);
+  const opts=[...(!prot||udpGroup(pg)||!ids.length?[`<option value="">Default (${esc(gName(pg))})</option>`]:[]),
+    ...ids.map(k=>`<option value="${esc(k)}" ${d.group===k?'selected':''}>${esc(gName(k))}</option>`)].join('');
+  const refusedNote=c.refused?`${refusedText(c.effective_group)}.${refuse?'':` Save to move the client to ${gName(gid)}.`}`:refuse?`Connections will be refused: ${gName(gid)} has no UDP required.`:'';
+  openPanel(`Edit ${c.display_name}`,`<dl class="kv" style="margin-bottom:16px"><dt>Label</dt><dd>${esc(c.label||'None')}</dd><dt>Address</dt><dd class="mono">${esc(c.addr)}</dd>
+      <dt>Mode</dt><dd>${esc(c.mode||'Not reported')}</dd><dt>Connections</dt><dd>${esc(c.connections)}</dd><dt>Last seen</dt><dd>${esc(ago(c.last_seen))}</dd>
+      <dt>Traffic</dt><dd>${c.bytes_up!=null?`↑ ${esc(bytes(c.bytes_up))} · ↓ ${esc(bytes(c.bytes_down))} <span class="dim">${esc(sinceText())}</span>`:'<span class="dim">Not reported yet</span>'}</dd></dl>
+    ${refusedNote?`<div class="notice bad" role="alert">${ic('warn')}<span>${esc(refusedNote)}${ids.length?'':' No group has UDP required yet: turn it on for a group first.'}</span></div>`:''}
+    ${w?`<div class="notice warn">${ic('warn')}<span>${esc(w)}.</span></div>`:''}
+    <form data-submit="save-client">
+    <label class="f"><span>Name</span><input name="name" value="${esc(d.name)}" maxlength="64" autocomplete="off" placeholder="${esc(c.name?(c.label||c.addr):c.display_name)}" data-cdraft="name"></label>
+    <p class="hint" style="margin:-8px 0 12px">Empty: the label, container name or address is shown.</p>
+    <label class="check"><input type="checkbox" name="full" ${prot?'checked':''} ${c.full_protection_router?'disabled':''} data-change="cfull">Full protection</label>
+    <p class="hint" style="margin-bottom:12px">${c.full_protection_router?'Set by the router (VPN_CLIENT_FULL_PROTECTION): change it in the router compose.':
+      'Only groups with UDP required, and no bypass. If the client ends up in a group without UDP required, the manager refuses its connections.'}</p>
+    <label class="f"><span>Group</span><select name="group" data-change="cgroup">${opts}</select></label>
+    <label class="check"><input type="checkbox" name="no_bypass" ${nb||d.no_bypass?'checked':''} ${nb?'disabled':''} data-cdraft="no_bypass">No bypass</label>
+    <p class="hint" style="margin-bottom:12px">${prot?'Full protection: bypass lists never apply to this client.':g.no_bypass?`${esc(gName(gid))} has no bypass: bypass lists never apply to its clients.`:'Bypass lists do not apply to this client: all its traffic goes through the VPN.'}</p>
+    <div class="err" id="panel-err" role="alert"></div>
+    <div class="d-foot" style="padding:12px 0 0;border:0"><button type="button" class="btn danger" data-act="del-client" style="margin-right:auto">Delete</button><button class="btn primary">Save</button></div></form>`);
+}
+
+// ── Actions ───────────────────────────────────────────────────────────
+const guard=fn=>async(...a)=>{try{await fn(...a)}catch(e){toast(e.message,'bad')}};
+const A={
+  'theme':el=>{sset('vpngw-theme',el.dataset.v);applyTheme()},
+  'close-panel':()=>closePanel(),
+  'goto':el=>{closePanel();location.hash=el.dataset.href},
+  'sort-nodes':el=>{const o=S.nodeSort,k=el.dataset.k; // ascending, descending, subscription order
+    S.nodeSort=!o||o.key!==k?{key:k,dir:1}:o.dir>0?{key:k,dir:-1}:null;renderMain()},
+  'add-conn':()=>panelAddType(),
+  'add-xray':()=>panelAddXray(),
+  'edit-group':el=>{groupDraft=null;panelGroup(el.dataset.gid)},
+  'add-group':()=>{groupDraft=null;panelGroup(null)},
+  'del-group':async el=>{const gid=el.dataset.gid,g=S.groups[gid];
+    if(!await confirmAction(`Delete ${g.name}?`,'Clients with a rule for this group go to the default group.','Delete'))return;
+    await api(`${API}/groups/${encodeURIComponent(gid)}`,{method:'DELETE'});toast('Group deleted');await refresh(true)},
+  'edit-client':el=>{clientDraft=null;panelClient(el.dataset.id)},
+  'del-client':async()=>{const c=S.clients.find(x=>x.id===clientDraft.id);
+    if(!await confirmAction(`Delete ${c.display_name}?`,'Its name and group rule are removed, and its label becomes free for another address.\nThe client appears again with defaults on its next connection.','Delete'))return;
+    await api(`${API}/clients/${encodeURIComponent(c.id)}`,{method:'DELETE'});closePanel();toast('Client deleted');await refresh(true)},
+  'gmove':el=>{const v=groupDraft.vpns,i=+el.dataset.i,j=i+ +el.dataset.d;[v[i],v[j]]=[v[j],v[i]];panelGroup(groupDraft.gid)},
+  'gdel':el=>{groupDraft.vpns.splice(+el.dataset.i,1);panelGroup(groupDraft.gid)},
+  'gadd':()=>{groupDraft.vpns.push($('gadd').value);panelGroup(groupDraft.gid)},
+  'add-exc':()=>panelExc(null),
+  'edit-exc':el=>panelExc(el.dataset.id),
+  'toggle-exc':el=>{S.openExc[el.dataset.id]=!S.openExc[el.dataset.id];renderMain()},
+  'del-exc':async el=>{const e=S.exclusions[el.dataset.id];
+    if(!await confirmAction(`Delete ${e.name}?`,'These addresses go through the VPN within a minute.','Delete'))return;
+    await api(`${EXC}/${encodeURIComponent(el.dataset.id)}`,{method:'DELETE'});toast('List deleted');await refresh(true)},
+  'container':async el=>{const{c,a}=el.dataset,xray=c==='xray';
+    const text=a==='start'?'The container starts and the tunnel reconnects.':xray?'All subscription connections are interrupted.':`All connections through vpn-${c} are interrupted.`;
+    if(!await confirmAction(`${a[0].toUpperCase()+a.slice(1)} vpn-${c}?`,text,a[0].toUpperCase()+a.slice(1)))return;
+    const r=await api(`${API}/container/${c}/${a}`,{method:'POST'});toast(`vpn-${c}: ${r.status||'done'}`);S.containers=await api(`${API}/containers`);renderMain()},
+  'update-sub':async el=>{await api(`${SUB}/${encodeURIComponent(el.dataset.id)}/update`,{method:'POST'});toast('Update started');setTimeout(()=>refresh(),4000)},
+  'probe':async el=>{const id=el.dataset.id;S.busy[id]=1;renderMain();
+    try{const r=await api(`${SUB}/${encodeURIComponent(id)}/probe`,{method:'POST'});
+      toast(r.complete===false?`Partial result: ${r.alive} of ${r.total} alive so far`:`${r.alive} of ${r.total} nodes alive`,r.ok===false?'bad':'good')}
+    finally{S.busy[id]=0;await refresh(true)}},
+  'rename':async el=>{const id=el.dataset.id;panelRename(id)},
+  'del-slot':async el=>{const id=el.dataset.id,s=S.subs[id];
+    if(!await confirmAction(`Delete ${s.name}?`,`It is removed from all groups, and subscription connections are briefly interrupted.\nUsed by: ${usedBy(id)}.`,'Delete'))return;
+    await api(`${SUB}/${encodeURIComponent(id)}`,{method:'DELETE'});toast('Connection deleted');location.hash='#/connections'},
+  'del-url':async el=>{const id=el.dataset.id,url=S.subs[id].urls[+el.dataset.i];
+    if(!await confirmAction('Remove this source?','Its nodes stay until the next update, then disappear.','Remove'))return;
+    await api(`${SUB}/${encodeURIComponent(id)}/url`,{method:'DELETE',json:{url}});toast('Source removed');await refresh(true)},
+  'use-node':async el=>{const{id,i,dead}=el.dataset,n=S.subs[id].nodes[+i];
+    const text=(dead==='1'?'This node did not pass the last check.\n':'')+'All subscription connections are briefly interrupted.';
+    if(!await confirmAction(`Use ${n.name}?`,text,'Use node'))return;
+    await api(`${SUB}/${encodeURIComponent(id)}/select`,{json:{index:+i}});toast(`Using ${n.name}`);await refresh(true)},
+  'reload-cfg':el=>{delete S.draft['cfg-'+el.dataset.id];renderMain()},
+  'save-cfg':async el=>{const id=el.dataset.id,config=(S.draft['cfg-'+id]||'').trim(),amnezia=id==='amnezia';
+    if(amnezia&&!(config.includes('[Interface]')&&config.includes('[Peer]')))throw new Error('The configuration needs [Interface] and [Peer] sections');
+    if(amnezia&&config.includes('****(hidden)****'))throw new Error('Keys are hidden: paste the full configuration');
+    if(!amnezia&&!config.includes('SocksPort'))throw new Error('The configuration needs SocksPort');
+    if(!await confirmAction(`Save and restart ${connType(id)}?`,`All connections through it are interrupted while it restarts.\nUsed by: ${usedBy(id)}.`,'Save & restart'))return;
+    const r=await api(`${API}/${id}/config`,{json:{config}});
+    toast(r.warning||r.message||'Saved',r.warning?'bad':'good');delete S.draft['cfg-'+id];await refresh(true)},
+};
+function panelRename(id){
+  openPanel('Rename connection',`<form data-submit="rename" data-id="${esc(id)}"><label class="f"><span>Name</span><input name="name" value="${esc(S.subs[id].name)}" required autocomplete="off"></label>
+  <div class="err" id="panel-err" role="alert"></div><div class="d-foot" style="padding:12px 0 0;border:0"><button class="btn primary">Save</button></div></form>`);
+}
+const F={
+  'create-slot':async(f)=>{const name=f.name.value.trim(),url=f.url.value.trim();
+    const r=await api(SUB,{json:{name,url}});closePanel();toast('Connection added');location.hash=`#/connections/${encodeURIComponent(r.slot)}`},
+  'rename':async(f)=>{await api(`${SUB}/${encodeURIComponent(f.dataset.id)}/rename`,{json:{name:f.name.value.trim()}});closePanel();toast('Renamed');await refresh(true)},
+  'save-group':async(f)=>{const d=groupDraft;
+    if(!d.vpns.length)throw new Error('Add at least one connection');
+    const body={name:f.name.value.trim(),vpns:d.vpns,notify:f.notify.checked,udp_required:d.udp,no_bypass:d.nb,...(d.def?{default:true}:{})};
+    // without UDP required the manager refuses full protection clients of this group: ask first
+    const cur=d.gid&&S.groups[d.gid];
+    if(cur&&cur.udp_required&&!d.udp){
+      const prot=(((await api(`${API}/clients`))||{}).clients||[]).filter(c=>c.effective_group===d.gid&&(c.full_protection||c.full_protection_router));
+      if(prot.length&&!await confirmAction(`Turn off UDP required for ${cur.name}?`,
+        `Full protection clients use this group: ${prot.map(c=>c.display_name).join(', ')}.\nTheir connections will be refused until they move to a group with UDP required.`,'Turn off'))return;
+    }
+    // server refusals (tor in a UDP required group) go to a toast, the panel stays open
+    try{if(d.gid)await api(`${API}/groups/${d.gid}`,{json:body});
+      else{const r=await api(`${API}/groups`,{json:body}); // create takes no notify: set it after
+        if(!body.notify)await api(`${API}/groups/${encodeURIComponent(r.group.id)}`,{json:{notify:false}})}}
+    catch(e){toast(e.message,'bad');return}
+    closePanel();toast(d.gid?'Group saved':'Group created');await refresh(true)},
+  'save-client':async()=>{const d=clientDraft;
+    await api(`${API}/clients/${encodeURIComponent(d.id)}`,{json:{name:d.name.trim()||null,group:d.group||null,no_bypass:d.no_bypass,full_protection:d.full}});
+    closePanel();toast('Client saved');await refresh(true)},
+  'save-exc':async(f)=>{const id=f.dataset.id;
+    const groups=f.all.checked?[]:[...f.querySelectorAll('input[name=group]:checked')].map(x=>x.value);
+    if(!f.all.checked&&!groups.length)throw new Error('Choose at least one group');
+    const body={name:f.name.value.trim(),description:f.description.value.trim(),cidrs:f.cidrs.value,groups};
+    await api(id?`${EXC}/${encodeURIComponent(id)}`:EXC,{json:body});closePanel();toast('List saved. Routers pick it up within a minute.');await refresh(true)},
+  'add-url':async(f)=>{const url=f.url.value.trim();if(!url)return;
+    await api(`${SUB}/${encodeURIComponent(f.dataset.id)}/url`,{json:{url}});delete S.draft['url-'+f.dataset.id];f.url.value='';toast('Source added, fetching nodes');setTimeout(()=>refresh(),4000)},
+  'check':async(f)=>{const ip=f.ip.value.trim();if(!ip)return;
+    try{S.check=await api(`${EXC}/check?ip=${encodeURIComponent(ip)}`)}catch(e){S.check={error:e.message}}renderMain()},
+};
+const C={
+  'switch':async el=>{const{gid}=el.dataset,vpn=el.value||null;
+    await api(`${API}/groups/${gid}/switch`,{json:{vpn}});toast(vpn?`${S.groups[gid].name} pinned to ${vpnName(vpn)}`:`${S.groups[gid].name} back to automatic`);el.blur();await refresh(true)},
+  'gudp':el=>{groupDraft.udp=el.checked;panelGroup(groupDraft.gid)},
+  'cgroup':el=>{clientDraft.group=el.value;panelClient(clientDraft.id)},
+  'cfull':el=>{clientDraft.full=el.checked;panelClient(clientDraft.id)},
+  'exc-all':el=>{el.form.querySelectorAll('input[name=group]').forEach(x=>{x.disabled=el.checked;if(el.checked)x.checked=false})},
+  'cfg-file':el=>{const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{S.draft['cfg-amnezia']=String(r.result);renderMain()};r.readAsText(f)},
+};
+document.addEventListener('click',guard(async e=>{
+  const row=e.target.closest('tr[data-href]');
+  const b=e.target.closest('[data-act]');
+  if(b){await A[b.dataset.act](b);return}
+  if(row&&!e.target.closest('a,button'))location.hash=row.dataset.href;
+}));
+document.addEventListener('change',guard(async e=>{const k=e.target.dataset.change;if(k)await C[k](e.target)}));
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.dataset.draft)S.draft[t.dataset.draft]=t.value;
+  if(t.dataset.gdraft&&groupDraft)groupDraft[t.dataset.gdraft]=t.type==='checkbox'?t.checked:t.value;
+  if(t.dataset.cdraft&&clientDraft)clientDraft[t.dataset.cdraft]=t.type==='checkbox'?t.checked:t.value;});
+document.addEventListener('submit',async e=>{const f=e.target,k=f.dataset.submit;if(!k)return;e.preventDefault();
+  const err=f.querySelector('#panel-err');if(err)err.textContent='';
+  try{await F[k](f)}catch(x){if(err)err.textContent=x.message;else toast(x.message,'bad')}});
+
+function applyTheme(){const t=sget('vpngw-theme')||'';if(t)document.documentElement.dataset.theme=t;else delete document.documentElement.dataset.theme;
+  document.querySelectorAll('.seg [data-act=theme]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.v===t)))}
+window.addEventListener('hashchange',()=>{$('main').scrollTop=0;refresh(true)});
+applyTheme();refresh(true);setInterval(()=>{if(!document.hidden)refresh()},POLL_MS);
+</script>
+</body>
+</html>
