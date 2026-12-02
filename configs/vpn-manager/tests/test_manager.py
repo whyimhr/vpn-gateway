@@ -759,6 +759,7 @@ async def t_udp_flag():
 # ── strict group (full protection), group without a VPN ─────────────────────
 async def t_strict_api():
     fresh({"a": 1}, ["a"])   # API VPNs come from VALID_VPNS: amnezia and tor
+    m.state.next_group_id = 3   # created groups start at group_3, clear of group_1 made by hand below
     st, body = await api(m.h_group_create, FakeReq({"name": "S", "vpns": ["amnezia", "tor"], "full_protection": True}))
     check("strict: POST /groups with tor -> 400", st == 400 and "tor" in body and "group_3" not in m.state.groups, body)
     check("strict: non-bool full_protection -> 400",
@@ -1017,7 +1018,7 @@ async def t_traffic():
             def datagram_received(self, data, addr):
                 if not got.done(): got.set_result(data)
         ct, _ = await asyncio.get_running_loop().create_datagram_endpoint(Cli, local_addr=("127.0.0.1", 0))
-        dgram = b"\x00\x00\x00\x01\x7f\x00\x00\x01\x00\x35" + b"\x12\x34\x01\x00" + b"\x00" * 10
+        dgram = b"\x00\x00\x00\x01\x08\x08\x08\x08\x00\x35" + b"\x12\x34\x01\x00" + b"\x00" * 10   # public DST: the relay drops non-public ones
         ct.sendto(dgram, ("127.0.0.1", int.from_bytes(rep[10:12], "big")))
         ans = await asyncio.wait_for(got, 3); ct.close(); w.close()
     finally: srv.close(); ut.close(); fs.close()

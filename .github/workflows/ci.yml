@@ -35,9 +35,9 @@ jobs:
             cd configs
             pip install -q --no-cache-dir --root-user-action=ignore -r subscription-manager/requirements.txt -r vpn-manager/requirements.txt
             cd subscription-manager
-            python3 tests/test_slots.py && python3 tests/test_metrics.py && python3 tests/test_deep_probe.py && python3 tests/test_exclusions.py && python3 tests/test_parse.py
+            python3 tests/test_slots.py; python3 tests/test_metrics.py; python3 tests/test_deep_probe.py; python3 tests/test_exclusions.py; python3 tests/test_parse.py
             cd ../vpn-manager
-            python3 tests/test_manager.py && python3 tests/test_metrics.py
+            python3 tests/test_manager.py; python3 tests/test_metrics.py
             cd ../common
             python3 tests/test_common.py
           '

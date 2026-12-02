@@ -207,7 +207,10 @@ Pages: **Overview** (groups, chains, clients), **Clients** (rules and flags),
 **Connections** (subscriptions, nodes, AmneziaWG, Tor, containers),
 **Routing** (exclusion lists, address check) and **Activity**.
 
-![Overview: groups with their VPN chains](.github/assets/overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/overview-dark.png">
+  <img alt="Overview: groups with their VPN chains" src=".github/assets/overview.png">
+</picture>
 
 ![Clients: per-client group rules and protection flags](.github/assets/clients.png)
 

@@ -3,6 +3,7 @@
     python3 tests/mock_server.py [port] [path to index.html]
 MOCK_BIND changes the address: the Dockerfile.preview image (CI smoke) listens on all container interfaces.
 Scenario: GET /__set?s=<name>[&probe=ok|incomplete|fail][&cfg=normal|xss|long] — see SCENARIOS, CFG.
+s=showcase replaces groups, VPNs and Overview clients too: the README screenshot state.
 GET /__last — the last POST/DELETE (method, path, body).
 Groups: group_0 is the default one, clients of every kind, creating and deleting groups and clients, changing the default.
 Group flags udp_required (group_0), no_bypass (group_1), both (group_3); client full protection
@@ -76,13 +77,53 @@ SCENARIOS = {
     "cooldown": lambda: etalon(autoswitch={"state": "cooldown", "down_checks": 3, "cooldown_until": iso(-300)}),
     "empty": lambda: slot([]),
     "long": lambda: {k: {**v, "name": LONG} for k, v in etalon().items()},   # slot name without spaces
+    "showcase": lambda: showcase_slots(),
 }
+
+# showcase: README screenshot state. Purposeful groups, clients in each, Streaming has failed over:
+# its primary slot us-stream is down, the backup uk-stream carries the traffic
+SHOW_VPNS = ["amnezia", "nl-fast", "us-stream", "uk-stream", "tor"]
+SHOW_GROUPS = [("Default", ["amnezia", "nl-fast"], "amnezia", {"udp_required": True}),
+               ("Streaming", ["us-stream", "uk-stream"], "uk-stream", {}),
+               ("Work", ["amnezia", "nl-fast"], "amnezia", {"udp_required": True, "no_bypass": True}),
+               ("Gaming", ["amnezia", "uk-stream"], "amnezia", {"udp_required": True}),
+               ("Downloads", ["nl-fast", "amnezia"], "nl-fast", {"no_bypass": True}),
+               ("Anonymous", ["tor"], "tor", {})]
+SHOW_CLIENTS = {"group_0": [("laptop", 6), ("phone", 2), ("nas-backup", 1)],
+                "group_1": [("media-server", 5), ("living-room-tv", 2)],
+                "group_2": [("work-laptop", 4), ("ci-runner", 1)],
+                "group_3": [("console", 2)],
+                "group_4": [("vpn-router-downloads", 12)],
+                "group_5": [("research-browser", 3)]}
+
+def showcase_slots():
+    def one(sid, port, alive, **kw):
+        nodes = [node(i, ok=i < alive, ms=180 + 23 * i if i < alive else None, err=None if i < alive else TIMEOUT)
+                 for i in range(8)]
+        return sid, {**slot(nodes)["demo-slot"], "slot": sid, "name": sid, "port": port, **kw}
+    return dict([one("nl-fast", 2001, 7), one("uk-stream", 2003, 5),
+                 one("us-stream", 2002, 2, autoswitch={"state": "cooldown", "down_checks": 3, "cooldown_until": iso(-120)})])
+
+def showcase_cfg():
+    groups = {f"group_{i}": {"name": n, "vpns": v, "active_vpn": a, "manual_override": None, **f}
+              for i, (n, v, a, f) in enumerate(SHOW_GROUPS)}
+    ping = {"amnezia": 38, "nl-fast": 64, "uk-stream": 71, "tor": 412}
+    udp = {"amnezia": "yes", "nl-fast": "yes", "uk-stream": "yes", "us-stream": "unknown", "tor": "no"}
+    vpns = {v: {"status": "down" if v == "us-stream" else "up", "ping_ms": ping.get(v),
+                "last_success": iso(240 if v == "us-stream" else 5), "consecutive_failures": 3 if v == "us-stream" else 0,
+                "udp": udp[v], "bytes_up": 734003200 * (k + 1), "bytes_down": 9663676416 * (k + 1)}
+            for k, v in enumerate(SHOW_VPNS)}
+    hist = [{"timestamp": iso(240), "group_id": "group_1", "group_name": "Streaming",
+             "from_vpn": "us-stream", "to_vpn": "uk-stream", "reason": "health check failed 3 times"}]
+    return {"/api/groups": {"groups": groups, "valid_vpns": SHOW_VPNS, "traffic_since": iso(12 * 86400)}, "/api/vpns": vpns,
+            "/api/history": hist, "/exclusions": {}}
 
 # Groups, VPNs, containers, history, exclusions — blocks outside the subscription card
 P1, P2, P3 = '<img src=x onerror=window.__xss=1>', '\'"><svg onload=window.__xss=1>', "'); window.__xss=1; ('"
 LONG = "VeryLongUnbrokenName_" * 3
 
 def cfg(kind):
+    if STATE["s"] == "showcase": return showcase_cfg()
     n1 = {"xss": P1, "long": LONG}.get(kind)
     vids = ["amnezia", P3, P2, "tor"] if kind == "xss" else ["amnezia", "demo-slot", "tor"]
     # group_2 goes through Tor without UDP (a tun client gets a warning)
@@ -128,7 +169,8 @@ def groups_view(data, vpns):
         if not isinstance(g.get("manual_override"), str): g["manual_override"] = None
         g.setdefault("notify", True); g.setdefault("udp_required", False); g.setdefault("no_bypass", False)
         g["full_protection"] = g["udp_required"] and g["no_bypass"]
-        g.update(id=gid, enabled=True, default=gid == MUT["default"], clients=CLIENTS.get(gid, []), connections=sum(c["connections"] for c in CLIENTS.get(gid, [])),
+        cl = [{"name": n, "connections": k} for n, k in SHOW_CLIENTS.get(gid, [])] if STATE["s"] == "showcase" else CLIENTS.get(gid, [])
+        g.update(id=gid, enabled=True, default=gid == MUT["default"], clients=cl, connections=sum(c["connections"] for c in cl),
                  vpns_status=[{"name": v, "status": vpns.get(v, {}).get("status", "unknown"), "ping_ms": vpns.get(v, {}).get("ping_ms"),
                                "udp": vpns.get(v, {}).get("udp", "unknown")} for v in g["vpns"]])
     data["default_group"] = MUT["default"]
@@ -285,7 +327,8 @@ class H(BaseHTTPRequestHandler):
                                        "image_id": "sha256:" + str(i + 1) * 64} for i, c in enumerate(("amnezia", "xray", "tor"))})
         if p == "/api/clients": return self.send(200, clients_view())
         if p in data: return self.send(200, data[p])
-        if p == "/api/metrics": return self.send(200, {"connections": 0})
+        if p == "/api/metrics":
+            return self.send(200, {"connections": sum(k for cl in SHOW_CLIENTS.values() for _, k in cl) if STATE["s"] == "showcase" else 0})
         self.send(404, {"error": "not found"})
     def do_POST(self):
         p = urlparse(self.path).path

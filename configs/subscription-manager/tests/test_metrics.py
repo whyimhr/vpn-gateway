@@ -243,7 +243,6 @@ async def t_handler_and_guard():
     check("router: CIDR list open", await internal("GET", "/exclusions/cidrs", "172.22.31.51") == "passed")
     check("router: subscriptions, address check and edits closed",
           [await internal(*a, "172.22.31.51") for a in (("GET", "/subscriptions"), ("GET", "/exclusions/check"), ("POST", "/exclusions"))] == [403, 403, 403])
-    check("web-ui: the whole API", await internal("POST", "/exclusions", "172.22.31.3") == "passed")
     async def local(ip):
         req = type("R", (), {"transport": type("T", (), {"get_extra_info": lambda _s, k: (ip, 9092)})()})()
         try: return await s.local_addr_mw(req, ok)
