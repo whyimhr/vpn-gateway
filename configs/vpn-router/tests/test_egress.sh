@@ -114,12 +114,18 @@ start_tun() { # name ip [ROUTER_NO_BYPASS]
         -e ROUTER_BYPASS_CIDRS=151.101.0.0/16 \
         -e VPN_SOCKS5_HOST=172.30.99.2 "$IMG" >/dev/null
 }
+# Why routes did not come up: hev never reached post-up (tun open/ip), hung there, or route.sh failed
+tun_diag() {
+    echo "--- diag $1: host kernel $(uname -r), tun module: $(test -d /sys/module/tun && echo loaded || echo absent)"
+    docker inspect -f 'state={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' "$1"
+    docker exec "$1" sh -c 'ip -br link; ip rule; ls -l /dev/net/tun /success 2>&1; for p in $(pidof hev-socks5-tunnel); do echo "hev $p: $(cat /proc/$p/status | grep State) wchan=$(cat /proc/$p/wchan)"; done; ps -o pid,stat,args' 2>&1
+}
 start_tun "$P-r3" 172.30.99.23
 start_tun "$P-r4" 172.30.99.24 1
 for r in r3 r4; do
     i=0
     until docker exec "$P-$r" test -f /success 2>/dev/null; do
-        i=$((i + 1)); [ $i -gt 30 ] && { bad "$r: tun routes not up"; docker logs "$P-$r"; exit 1; }
+        i=$((i + 1)); [ $i -gt 30 ] && { bad "$r: tun routes not up"; docker logs "$P-$r"; tun_diag "$P-$r"; exit 1; }
         sleep 1
     done
 done
