@@ -375,6 +375,8 @@ services:
     networks:
       vpn_control:
         ipv4_address: ${VPN_SUBNET_PREFIX:-172.22}.33.3
+      # Docker publishes no ports for a container only on internal networks; the UI alone is on this one
+      default: {}
     ports:
       - "${LAN_BIND_IP:?LAN_BIND_IP is required}:8888:8080"
     depends_on:

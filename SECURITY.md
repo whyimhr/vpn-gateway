@@ -28,6 +28,7 @@ exposed to the internet.
 | `vpn_internal` (internal) | `vpn-manager`, `subscription-manager`, every `vpn-router-*` | SOCKS5 of the groups for sidecars |
 | `vpn_control` (internal) | `vpn-manager`, `subscription-manager`, `vpn-web-ui`, `vpn-socket-proxy` | management APIs and the Docker API |
 | `vpn_metrics` (internal, fixed name) | both managers, Prometheus | metrics only |
+| `default` | `vpn-web-ui` only | publishes the UI port; Docker publishes nothing from internal-only containers |
 
 - **`vpn_internal` holds untrusted routers.** A router has `NET_ADMIN` and could
   take a neighbour's address, so the management APIs are not served there:

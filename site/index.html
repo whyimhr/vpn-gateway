@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>VPN Gateway: route Docker containers through a VPN, with failover</title>
+<meta name="description" content="Open-source Docker Compose VPN gateway. Route containers and LAN clients through AmneziaWG, Xray subscriptions or Tor over one SOCKS5 port: fail-closed, with health checks through the tunnel and automatic failover.">
+<link rel="canonical" href="https://whyimhr.github.io/vpn-gateway/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#f4f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15171b" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="VPN Gateway">
+<meta property="og:title" content="VPN Gateway: route any container through a VPN, and never around it">
+<meta property="og:description" content="Docker Compose gateway for AmneziaWG, Xray subscriptions and Tor. One SOCKS5 port, groups with VPN chains, health checks and automatic failover.">
+<meta property="og:url" content="https://whyimhr.github.io/vpn-gateway/">
+<meta property="og:image" content="https://whyimhr.github.io/vpn-gateway/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Containers share one SOCKS5 port; each group goes out through its own VPN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="VPN Gateway: route any container through a VPN">
+<meta name="twitter:description" content="Docker Compose gateway for AmneziaWG, Xray subscriptions and Tor, with health checks and automatic failover.">
+<meta name="twitter:image" content="https://whyimhr.github.io/vpn-gateway/og.png">
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/excalifont-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "VPN Gateway",
+  "description": "Docker Compose stack that sends the traffic of containers and LAN clients through VPNs: AmneziaWG, Xray subscriptions and Tor. One SOCKS5 port, groups with VPN chains, health checks and automatic failover, managed from a web UI.",
+  "url": "https://whyimhr.github.io/vpn-gateway/",
+  "downloadUrl": "https://github.com/whyimhr/vpn-gateway/releases",
+  "sameAs": "https://github.com/whyimhr/vpn-gateway",
+  "applicationCategory": "DeveloperApplication",
+  "applicationSubCategory": "VPN gateway",
+  "operatingSystem": "Linux (Docker Compose)",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "keywords": "docker vpn gateway, route docker container through vpn, amneziawg docker, xray subscription docker, tor docker, socks5, failover"
+}
+</script>
+</head>
+<body>
+
+<!-- Shared pieces of the hand-drawn diagrams: jitter filter, arrowheads, status badges -->
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <filter id="rough" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.028" numOctaves="2" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path class="mk" d="M1,1 L9,5 L1,9"/>
+    </marker>
+    <marker id="a-no" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path class="mk no" d="M1,1 L9,5 L1,9"/>
+    </marker>
+    <symbol id="ok" viewBox="-10 -10 20 20"><circle class="badge-ok" r="8.6"/><path class="tick" d="M-4,0.5 L-1,3.5 L4.2,-3"/></symbol>
+    <symbol id="no" viewBox="-10 -10 20 20"><circle class="badge-no" r="8.6"/><path class="tick" d="M-3.3,-3.3 L3.3,3.3 M3.3,-3.3 L-3.3,3.3"/></symbol>
+  </defs>
+</svg>
+
+<header class="wrap top">
+  <a class="brand" href="./" aria-label="VPN Gateway home">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><path class="shield" d="M14 2.5 24.5 6.8v7.4c0 6-4.4 10.2-10.5 12.3C7.9 24.4 3.5 20.2 3.5 14.2V6.8Z"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8.5 15h11m-4-4 4 4-4 4"/></svg>
+    VPN Gateway
+  </a>
+  <nav class="nav" aria-label="Page">
+    <a href="#why">Why</a>
+    <a href="#features">Features</a>
+    <a href="#start">Quick start</a>
+    <a href="https://github.com/whyimhr/vpn-gateway">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<div class="wrap hero">
+  <p class="eyebrow">Open-source Docker VPN gateway</p>
+  <h1>Route any container through a VPN, and never around it</h1>
+  <p class="lead">A Docker Compose stack for AmneziaWG, Xray subscriptions and Tor. Containers and LAN clients share one SOCKS5 port; each group gets its own chain of VPNs with health checks and automatic failover.</p>
+  <div class="actions">
+    <a class="btn" href="https://github.com/whyimhr/vpn-gateway">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+      View on GitHub
+    </a>
+    <div class="cmd"><code id="cmd-up">curl -fsSL https://whyimhr.github.io/vpn-gateway/install.sh | sh</code>
+      <button class="copy" type="button" data-copy="cmd-up" aria-label="Copy install command">
+        <svg class="idle" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+        <svg class="done" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg>
+      </button>
+    </div>
+  </div>
+  <p class="meta">Linux with Docker Compose · <a href="https://github.com/whyimhr/vpn-gateway/blob/main/site/install.sh">read the script</a> · MIT license</p>
+
+  <figure class="shot">
+    <div class="window">
+      <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>VPN Gateway · Overview</span></div>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="overview-dark.webp">
+        <img src="overview.webp" width="1600" height="813" alt="VPN Gateway web UI, Overview page: groups Default, Streaming, Work, Gaming, Downloads and Anonymous, each with its clients and a chain of VPNs with health and latency" fetchpriority="high">
+      </picture>
+    </div>
+    <figcaption>The web UI with demo data: every group, its clients and its VPN chain on one page.</figcaption>
+  </figure>
+</div>
+
+<section id="why" class="wrap" aria-labelledby="why-h">
+  <div class="head">
+    <h2 id="why-h">Why route containers through a gateway?</h2>
+    <p>Each application gets the VPN exit it needs without running a VPN itself, and its traffic never slips out through your own address.</p>
+  </div>
+  <div class="grid scenes">
+
+    <article class="card">
+      <div class="art">
+        <svg class="sk" viewBox="0 0 460 240" role="img" aria-label="App to vpn-router to vpn-manager to VPN. The VPN is down: the connection is refused and never goes to the internet directly.">
+          <g class="d" filter="url(#rough)">
+            <text class="l s" x="12" y="30">the group's VPN is down:</text>
+            <rect class="bl" x="10" y="70" width="80" height="46" rx="10"/><text x="50" y="98">app</text>
+            <rect class="gr" x="116" y="70" width="102" height="46" rx="10"/><text x="167" y="98">vpn-router</text>
+            <rect class="ye" x="242" y="70" width="112" height="46" rx="10"/><text x="298" y="98">vpn-manager</text>
+            <rect class="rd dash" x="380" y="70" width="70" height="46" rx="10"/><text x="415" y="98">VPN</text>
+            <path d="M92,93 L112,93" marker-end="url(#a)"/>
+            <path d="M220,93 L238,93" marker-end="url(#a)"/>
+            <path d="M356,93 L376,93" marker-end="url(#a)"/>
+            <path class="no dash" d="M298,118 L298,180 L370,180" marker-end="url(#a-no)"/>
+            <rect class="wh dash" x="376" y="160" width="74" height="40" rx="10"/><text x="413" y="185">internet</text>
+            <text class="s" x="413" y="220">directly</text>
+            <path class="no" d="M270,118 C250,178 92,178 54,122" marker-end="url(#a-no)"/>
+            <text class="s bad" x="160" y="190">connection refused</text>
+          </g>
+          <use href="#no" x="438" y="58" width="22" height="22"/>
+          <use href="#no" x="322" y="169" width="22" height="22"/>
+        </svg>
+      </div>
+      <div class="txt">
+        <h3>What happens when the VPN drops?</h3>
+        <p>Traffic leaves only through a VPN of the client's group. When that VPN is dead, the connection fails instead of quietly going out through your own address. The only ways around the tunnel are the ones you configure: exclusions, bypass ranges and the TCP-only router mode.</p>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="art">
+        <svg class="sk" viewBox="0 0 460 240" role="img" aria-label="Group Streaming has a chain: us-stream first, uk-stream as backup. us-stream fails two checks, the group moves to uk-stream, then returns when us-stream recovers.">
+          <g class="d" filter="url(#rough)">
+            <text class="s" x="69" y="88">group</text>
+            <rect class="ye" x="14" y="98" width="110" height="46" rx="10"/><text x="69" y="126">Streaming</text>
+            <rect class="rd" x="250" y="34" width="150" height="48" rx="10"/><text x="325" y="56">us-stream</text><text class="s" x="325" y="73">1 · primary</text>
+            <rect class="gr" x="250" y="162" width="150" height="48" rx="10"/><text x="325" y="184">uk-stream</text><text class="s" x="325" y="201">2 · backup</text>
+            <path class="no dash" d="M126,112 L244,64" marker-end="url(#a-no)"/>
+            <path d="M126,130 L244,178" marker-end="url(#a)"/>
+            <text class="s bad" transform="translate(182,80) rotate(-22)">2 failed checks</text>
+            <text class="s" transform="translate(178,144) rotate(22)">next healthy VPN</text>
+            <path class="dash" d="M404,180 C438,164 438,80 406,64" marker-end="url(#a)"/>
+            <text class="s" transform="translate(448,122) rotate(90)">recovered</text>
+          </g>
+          <use href="#no" x="388" y="22" width="22" height="22"/>
+          <use href="#ok" x="388" y="150" width="22" height="22"/>
+        </svg>
+      </div>
+      <div class="txt">
+        <h3>What if the main VPN goes down?</h3>
+        <p>Each group has an ordered chain of VPNs. Every 15 seconds each one gets a TLS handshake through its tunnel. After 2 failures the group moves to the next healthy VPN and returns after 3 good checks, no sooner than 60 seconds after the first one went down.</p>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="art">
+        <svg class="sk" viewBox="0 0 460 250" role="img" aria-label="Three clients use the same SOCKS5 port 1080. Rules send media-server to Streaming via uk-stream, work-laptop to Work via amnezia, research to Anonymous via Tor.">
+          <g class="d" filter="url(#rough)">
+            <rect class="bl" x="8" y="30" width="118" height="38" rx="10"/><text x="67" y="54">media-server</text>
+            <rect class="bl" x="8" y="106" width="118" height="38" rx="10"/><text x="67" y="130">work-laptop</text>
+            <rect class="bl" x="8" y="182" width="118" height="38" rx="10"/><text x="67" y="206">research</text>
+            <text class="s" x="218" y="94">one SOCKS5 port</text>
+            <rect class="ink" x="170" y="103" width="96" height="44" rx="22"/><text class="inv" x="218" y="130">:1080</text>
+            <path d="M128,52 L168,112" marker-end="url(#a)"/>
+            <path d="M128,125 L166,125" marker-end="url(#a)"/>
+            <path d="M128,200 L168,138" marker-end="url(#a)"/>
+            <path d="M268,114 L306,52" marker-end="url(#a)"/>
+            <path d="M268,125 L306,125" marker-end="url(#a)"/>
+            <path d="M268,136 L306,198" marker-end="url(#a)"/>
+            <rect class="ye" x="312" y="22" width="140" height="48" rx="10"/><text x="382" y="43">Streaming</text><text class="s" x="382" y="61">via uk-stream</text>
+            <rect class="ye" x="312" y="101" width="140" height="48" rx="10"/><text x="382" y="122">Work</text><text class="s" x="382" y="140">via amnezia</text>
+            <rect class="ye" x="312" y="180" width="140" height="48" rx="10"/><text x="382" y="201">Anonymous</text><text class="s" x="382" y="219">via tor</text>
+            <text class="s" x="218" y="243">a rule in the UI picks the group</text>
+          </g>
+        </svg>
+      </div>
+      <div class="txt">
+        <h3>How do apps get different exits?</h3>
+        <p>Every client uses the same SOCKS5 port, <code>1080</code>. A client rule picks its group: streaming through one country, work through another, research through Tor. Move a client to another group in the web UI and the app keeps running; a new group is a UI action, not a new port.</p>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="art">
+        <svg class="sk" viewBox="0 0 460 250" role="img" aria-label="Inside the app's stack, the app has no NET_ADMIN, no tun device and no proxy settings; a vpn-router sidecar holds them, sends traffic to the gateway over SOCKS5 and blocks the LAN. Keys and subscriptions stay in the gateway.">
+          <g class="d" filter="url(#rough)">
+            <text class="l s" x="18" y="26">your app's stack</text>
+            <rect class="dash" x="8" y="36" width="236" height="150" rx="14"/>
+            <rect class="bl" x="18" y="62" width="112" height="50" rx="10"/><text x="74" y="85">app</text><text class="s" x="74" y="102">no NET_ADMIN</text>
+            <text class="s" x="74" y="140">no tun device</text>
+            <text class="s" x="74" y="160">no proxy settings</text>
+            <rect class="gr" x="144" y="62" width="92" height="50" rx="10"/><text x="190" y="85">vpn-router</text><text class="s" x="190" y="102">sidecar</text>
+            <path d="M132,87 L140,87" marker-end="url(#a)"/>
+            <path d="M238,87 L306,87" marker-end="url(#a)"/>
+            <text class="s" x="277" y="74">SOCKS5</text>
+            <rect class="ye" x="310" y="56" width="142" height="64" rx="10"/><text x="381" y="83">vpn-gateway</text><text class="s" x="381" y="103">keys · subscriptions</text>
+            <rect class="wh" x="428" y="42" width="20" height="15" rx="3"/><path d="M432,42 v-5 a6,6 0 0 1 12,0 v5"/>
+            <path class="no dash" d="M190,114 L190,212 L304,212" marker-end="url(#a-no)"/>
+            <rect class="wh dash" x="310" y="190" width="142" height="44" rx="10"/><text x="381" y="217">your LAN</text>
+          </g>
+          <use href="#no" x="241" y="201" width="22" height="22"/>
+        </svg>
+      </div>
+      <div class="txt">
+        <h3>What does the app itself need?</h3>
+        <p>Nothing VPN-related: no <code>NET_ADMIN</code>, no tun device, no proxy settings. A sidecar router takes over the app's network, holds those privileges and keeps the app away from your LAN. VPN keys and subscription URLs stay in the gateway's volumes.</p>
+      </div>
+    </article>
+
+  </div>
+</section>
+
+<div class="band">
+<section id="features" class="wrap" aria-labelledby="features-h">
+  <div class="head">
+    <h2 id="features-h">What else does it do?</h2>
+    <p>Everything is managed from the web UI: groups, clients, subscriptions, exclusions and the AmneziaWG and Tor configs.</p>
+  </div>
+  <div class="grid features">
+
+    <article class="card">
+      <div class="art">
+        <svg class="sk" viewBox="0 0 320 150" role="img" aria-label="Three kinds of VPN: AmneziaWG, Xray subscriptions and Tor with obfs4 bridges.">
+          <g class="d" filter="url(#rough)">
+            <rect class="bl" x="10" y="42" width="92" height="50" rx="10"/><text x="56" y="72">AmneziaWG</text>
+            <rect class="gr" x="114" y="42" width="92" height="50" rx="10"/><text x="160" y="72">Xray</text>
+            <rect class="ye" x="218" y="42" width="92" height="50" rx="10"/><text x="264" y="72">Tor</text>
+            <text class="s" x="56" y="116">tunnels</text>
+            <text class="s" x="160" y="116">subscriptions</text>
+            <text class="s" x="264" y="116">obfs4 bridges</text>
+          </g>
+          <use href="#ok" x="45" y="31" width="22" height="22"/>
+          <use href="#ok" x="149" y="31" width="22" height="22"/>
+          <use href="#ok" x="253" y="31" width="22" height="22"/>
+        </svg>
+      </div>
+      <div class="txt">
+        <h3>AmneziaWG, Xray and Tor in Docker</h3>
+        <p>AmneziaWG tunnels, Tor with obfs4 bridges and Xray subscription slots. Subscriptions are read as Clash YAML or a base64 or plain list of <code>vless</code>, <code>vmess</code>, <code>ss</code> and <code>trojan</code> nodes.</p>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="art">
+        <svg class="sk" viewBox="0 0 320 150" role="img" aria-label="vpn-manager opens a TLS handshake through the VPN tunnel every 15 seconds.">
+          <g class="d" filter="url(#rough)">
+            <rect class="ye" x="8" y="50" width="104" height="46" rx="10"/><text x="60" y="78">vpn-manager</text>
+            <path d="M120,60 L208,60 M120,86 L208,86"/>
+            <path class="dash" d="M126,73 L202,73" marker-end="url(#a)"/>
+            <text class="s" x="164" y="46">through the VPN</text>
+            <rect class="wh" x="216" y="50" width="96" height="46" rx="10"/><text x="264" y="78">TLS</text>
+            <text class="s" x="160" y="128">every 15 s · down after 2 fails</text>
+          </g>
+          <use href="#ok" x="298" y="38" width="22" height="22"/>
+        </svg>
+      </div>
+      <div class="txt">
+        <h3>Checks that match real traffic</h3>
+        <p>Each VPN is tested with a SOCKS5 CONNECT and a full TLS handshake through the tunnel, not a ping to the server. A VPN that answers but cannot carry traffic counts as down.</p>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="art">
+        <svg class="sk" viewBox="0 0 320 150" role="img" aria-label="A subscription slot leaves a dead node and moves to the best live node.">
+          <g class="d" filter="url(#rough)">
+            <rect class="pe" x="10" y="48" width="86" height="50" rx="10"/><text x="53" y="78">slot</text>
+            <rect class="rd" x="170" y="12" width="140" height="32" rx="9"/><text class="l" x="184" y="33">node-a</text>
+            <rect class="wh" x="170" y="58" width="140" height="32" rx="9"/><text class="l" x="184" y="79">node-b</text><text class="s" x="276" y="79">140 ms</text>
+            <rect class="gr" x="170" y="104" width="140" height="32" rx="9"/><text class="l" x="184" y="125">node-c</text><text class="s" x="270" y="125">64 ms</text>
+            <path class="no dash" d="M98,62 L164,30" marker-end="url(#a-no)"/>
+            <path d="M98,86 L164,118" marker-end="url(#a)"/>
+            <text class="s" x="53" y="124">best live node</text>
+          </g>
+          <use href="#no" x="292" y="1" width="22" height="22"/>
+          <use href="#ok" x="292" y="93" width="22" height="22"/>
+        </svg>
+      </div>
+      <div class="txt">
+        <h3>Subscription nodes switch themselves</h3>
+        <p>A separate Xray probe tests every node of every subscription without touching client traffic. When a slot stays down, it moves to the best live node.</p>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="art">
+        <svg class="sk" viewBox="0 0 320 150" role="img" aria-label="UDP from the app is relayed by vpn-manager through a VPN whose UDP passed a DNS probe; the group is marked UDP required.">
+          <g class="d" filter="url(#rough)">
+            <rect class="bl" x="8" y="52" width="70" height="42" rx="10"/><text x="43" y="78">app</text>
+            <rect class="ye" x="108" y="52" width="104" height="42" rx="10"/><text x="160" y="78">vpn-manager</text>
+            <rect class="gr" x="242" y="52" width="70" height="42" rx="10"/><text x="277" y="78">VPN</text>
+            <path d="M80,73 L104,73" marker-end="url(#a)"/>
+            <path d="M214,73 L238,73" marker-end="url(#a)"/>
+            <text class="s" x="92" y="40">UDP</text>
+            <text class="s" x="277" y="114">DNS probe</text>
+            <rect class="wh" x="102" y="108" width="116" height="28" rx="14"/><text class="s" x="160" y="127">UDP required</text>
+          </g>
+          <use href="#ok" x="300" y="41" width="22" height="22"/>
+        </svg>
+      </div>
+      <div class="txt">
+        <h3>UDP through the tunnel</h3>
+        <p><code>vpn-manager</code> relays SOCKS5 UDP ASSOCIATE and probes each VPN's UDP with a DNS query. A group marked <em>UDP required</em> never fails over to a VPN whose UDP probe failed.</p>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="art">
+        <svg class="sk" viewBox="0 0 320 150" role="img" aria-label="Traffic goes through the VPN, except named CIDR lists that go directly.">
+          <g class="d" filter="url(#rough)">
+            <rect class="bl" x="8" y="54" width="70" height="42" rx="10"/><text x="43" y="80">app</text>
+            <path d="M80,75 L118,75"/>
+            <path d="M118,75 C140,75 148,34 196,34" marker-end="url(#a)"/>
+            <path class="dash" d="M118,75 C140,75 148,116 196,116" marker-end="url(#a)"/>
+            <rect class="gr" x="202" y="14" width="110" height="40" rx="10"/><text x="257" y="39">VPN</text>
+            <rect class="wh dash" x="202" y="96" width="110" height="40" rx="10"/><text x="257" y="121">direct</text>
+            <text class="s" x="140" y="20">everything else</text>
+            <text class="s" x="134" y="140">excluded CIDRs</text>
+          </g>
+        </svg>
+      </div>
+      <div class="txt">
+        <h3>Exclusions without restarts</h3>
+        <p>Named CIDR lists bypass the VPN for the groups you choose, and sidecars pick up changes without a restart. Clients flagged <em>No bypass</em> stay inside the tunnel.</p>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="art">
+        <svg class="sk" viewBox="0 0 320 150" role="img" aria-label="A metrics chart and an ntfy notification about a failover.">
+          <g class="d" filter="url(#rough)">
+            <rect class="wh" x="8" y="16" width="150" height="120" rx="10"/>
+            <text class="s" x="83" y="38">Prometheus</text>
+            <path d="M22,122 L144,122"/>
+            <rect class="bl" x="28" y="92" width="16" height="30" rx="3"/>
+            <rect class="bl" x="52" y="72" width="16" height="50" rx="3"/>
+            <rect class="pe" x="76" y="84" width="16" height="38" rx="3"/>
+            <rect class="bl" x="100" y="60" width="16" height="62" rx="3"/>
+            <rect class="pe" x="124" y="70" width="16" height="52" rx="3"/>
+            <rect class="ye" x="176" y="36" width="136" height="78" rx="12"/>
+            <text class="l" x="190" y="60">ntfy</text>
+            <text class="l s" x="190" y="82">failover: Streaming</text>
+            <text class="l s" x="190" y="100">now via uk-stream</text>
+          </g>
+        </svg>
+      </div>
+      <div class="txt">
+        <h3>Metrics and alerts</h3>
+        <p>Prometheus metrics and a Grafana dashboard for groups, VPNs and slots. ntfy notifications when a group fails over or a slot runs out of live nodes.</p>
+      </div>
+    </article>
+
+  </div>
+</section>
+</div>
+
+<section id="start" class="wrap" aria-labelledby="start-h">
+  <div class="head">
+    <h2 id="start-h">Quick start</h2>
+    <p>A Linux host with Docker Engine, Compose v2 and <code>/dev/net/tun</code>.</p>
+  </div>
+  <div class="start">
+    <div class="term">
+      <div class="bar"><i></i><i></i><i></i><span>install</span>
+        <button class="copy" type="button" data-copy="cmd-install" aria-label="Copy install command">
+          <svg class="idle" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+          <svg class="done" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg>
+        </button>
+      </div>
+<pre><code id="cmd-install">curl -fsSL https://whyimhr.github.io/vpn-gateway/install.sh | sh</code></pre>
+    </div>
+    <p>The installer checks Docker, Compose v2 and <code>/dev/net/tun</code>, downloads the latest release into <code>./vpn-gateway</code>, writes <code>.env</code> and starts the stack. The UI binds to the private address of the default route; put <code>LAN_BIND_IP=…</code> before <code>sh</code> to choose another. <a href="https://github.com/whyimhr/vpn-gateway/blob/main/site/install.sh">Read the script</a> before running it.</p>
+    <p>Then open <code>http://&lt;LAN_BIND_IP&gt;:8888/</code>, add a subscription and put it into a group. To send a container through it, add the <code>vpn-router</code> sidecar from <a href="https://github.com/whyimhr/vpn-gateway/blob/main/vpn-router-template.yml">the template</a>.</p>
+    <h3 class="alt">Or by hand</h3>
+    <div class="term">
+      <div class="bar"><i></i><i></i><i></i><span>shell</span>
+        <button class="copy" type="button" data-copy="cmd-start" aria-label="Copy commands">
+          <svg class="idle" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+          <svg class="done" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7"/></svg>
+        </button>
+      </div>
+<pre><code id="cmd-start">git clone https://github.com/whyimhr/vpn-gateway.git &amp;&amp; cd vpn-gateway
+cp env.template .env    # set LAN_BIND_IP and DOCKER_GID
+docker compose pull &amp;&amp; docker compose up -d</code></pre>
+    </div>
+    <p class="note">Built for a trusted LAN: the web UI and the SOCKS5 port have no authentication. Put the UI behind a reverse proxy with authentication. Details in <a href="https://github.com/whyimhr/vpn-gateway/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <nav class="links" aria-label="Project">
+      <a href="https://github.com/whyimhr/vpn-gateway">GitHub</a>
+      <a href="https://github.com/whyimhr/vpn-gateway/releases">Releases</a>
+      <a href="https://github.com/whyimhr/vpn-gateway#readme">Documentation</a>
+      <a href="https://github.com/whyimhr/vpn-gateway/blob/main/SECURITY.md">Security</a>
+      <a href="https://github.com/whyimhr/vpn-gateway/blob/main/LICENSE">MIT license</a>
+    </nav>
+    <p>Fonts: Inter (<a href="fonts/Inter-OFL.txt">OFL 1.1</a>) and Excalifont (<a href="fonts/Excalifont-OFL.txt">OFL 1.1</a>).</p>
+  </div>
+</footer>
+
+<p class="sr" role="status" id="copy-status"></p>
+<script src="copy.js"></script>
+</body>
+</html>

@@ -1,11 +1,11 @@
-# Xray is built from source: release v26.11.9 bundles pion/dtls v3.1.5 (CVE-2026-135388, CRITICAL).
+# Xray is built from source: release v26.11.9 bundles pion/dtls v3.1.5 (CVE-2026-135388, -135389, CRITICAL).
 # The version pin keeps vpn-xray and vpn-xray-probe on the same core; Renovate proposes updates.
 FROM golang:1.27-alpine AS xray
 # renovate: datasource=github-releases depName=XTLS/Xray-core
 ARG XRAY_VER=v26.11.9
 # Raised over Xray's go.mod; drop once the Xray release requires this version or newer.
 # renovate: datasource=go depName=github.com/pion/dtls/v3
-ARG PION_DTLS_VER=v3.1.13
+ARG PION_DTLS_VER=v3.1.16
 RUN apk add --no-cache git \
   && git clone --depth 1 --branch "$XRAY_VER" https://github.com/XTLS/Xray-core.git /src/xray \
   && cd /src/xray \

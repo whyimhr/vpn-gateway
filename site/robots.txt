@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://whyimhr.github.io/vpn-gateway/sitemap.xml

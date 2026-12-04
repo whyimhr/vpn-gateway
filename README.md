@@ -3,6 +3,8 @@
 [![CI](https://github.com/whyimhr/vpn-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/whyimhr/vpn-gateway/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+Website: [whyimhr.github.io/vpn-gateway](https://whyimhr.github.io/vpn-gateway/)
+
 A Docker Compose stack that sends the traffic of other containers and LAN
 clients through VPNs: AmneziaWG, Xray subscriptions and Tor. Clients use one
 SOCKS5 port and are split into groups, each with a chain of VPNs, health
@@ -102,6 +104,7 @@ group, a failed node by switching the node in the slot.
 | `vpn_internal` (internal) | both managers, every `vpn-router-*` | group SOCKS5 for sidecars; management APIs closed |
 | `vpn_control` (internal) | both managers, web UI, socket proxy | management APIs and the Docker API |
 | `vpn_metrics` (internal, fixed name) | both managers, Prometheus | metrics only |
+| `default` | `vpn-web-ui` only | publishes the UI port; Docker publishes nothing from internal-only containers |
 
 Subnets are `<prefix>.30–33.0/24`, `<prefix>` defaults to `172.22`.
 
@@ -115,6 +118,19 @@ and applies changes without a restart.
 ## Quick start
 
 Requirements: a Linux host with Docker Engine, Compose v2 and `/dev/net/tun`.
+
+```sh
+curl -fsSL https://whyimhr.github.io/vpn-gateway/install.sh | sh
+```
+
+The installer ([`site/install.sh`](site/install.sh)) checks the host, downloads
+the latest release into `./vpn-gateway`, writes `.env` and starts the stack.
+`LAN_BIND_IP` is the private address of the default route; set
+`LAN_BIND_IP=<address>` before `sh` to choose another. `VPNGW_DIR` changes the
+directory, `VPNGW_UPDATE=1` updates an existing install and keeps `.env` and
+the data volumes.
+
+Or by hand:
 
 ```sh
 git clone https://github.com/whyimhr/vpn-gateway.git
