@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: '0 5 * * 2'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Publish images for an existing vX.Y.Z tag (empty: Trivy scan of latest)'
+        required: false
+        default: ''
 permissions:
   contents: read
 defaults:
@@ -14,8 +19,9 @@ defaults:
     shell: bash
 jobs:
   # Tests, image builds with a blocking Trivy scan, router and Xray checks, UI smoke test
+  # A release tag is not rebuilt: the release job promotes the images main already built and tested
   build:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    if: (github.event_name == 'push' && github.ref_type == 'branch') || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -93,10 +99,10 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # GHCR: main gets latest and sha-<12>, a v* tag gets its own name. linux/amd64 only
+  # GHCR: main gets latest and sha-<12>. linux/amd64 only
   publish:
     needs: build
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref_type == 'branch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -111,21 +117,42 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          case "$GITHUB_REF" in
-            refs/tags/v*) TAGS=("$GITHUB_REF_NAME") ;;
-            *) TAGS=(latest "sha-${GITHUB_SHA::12}") ;;
-          esac
           for d in amnezia socket-proxy subscription-manager tor v2ray-sub vpn-manager vpn-router web-ui; do
-            for t in "${TAGS[@]}"; do
+            for t in latest "sha-${GITHUB_SHA::12}"; do
               ref="ghcr.io/${OWNER,,}/vpn-gateway-$d:$t"
               skopeo copy --retry-times 3 "docker-archive:images.tar:vpn-gateway-$d:ci" "docker://$ref"
             done
           done
 
+  # A v* tag (or a manual run with release_tag) gets the sha-<12> images of its commit, built and tested
+  # by the main run, under the version name. Waits up to 30 minutes for that run to publish them
+  release:
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          tag=${INPUT_TAG:-$GITHUB_REF_NAME}
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $tag"; exit 1; }
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for d in amnezia socket-proxy subscription-manager tor v2ray-sub vpn-manager vpn-router web-ui; do
+            src="docker://ghcr.io/${OWNER,,}/vpn-gateway-$d:sha-${sha::12}"
+            for i in $(seq 60); do skopeo inspect --raw "$src" >/dev/null 2>&1 && break; [ "$i" = 60 ] && { echo "no $src: the main run for $sha did not publish it"; exit 1; }; sleep 30; done
+            skopeo copy --retry-times 3 "$src" "docker://ghcr.io/${OWNER,,}/vpn-gateway-$d:$tag"
+          done
+
   # Weekly and on demand: Trivy over the published latest images. A finding fails the run;
   # the fix is a regular push to main, which rebuilds and republishes the images
   scan:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.release_tag == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
